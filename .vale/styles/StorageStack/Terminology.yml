@@ -1,0 +1,8 @@
+extends: substitution
+message: "Use '%s' instead of '%v'"
+level: warning
+swap:
+  NVME: NVMe
+  file-system: filesystem
+  multi queue: multi-queue
+  block multi queue: block multi-queue

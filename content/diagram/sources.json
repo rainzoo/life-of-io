@@ -1,0 +1,50 @@
+{
+  "sources": [
+    {
+      "id": "stack",
+      "version": "6.18",
+      "released": "2026-01-22",
+      "designer": "Werner Fischer et al.",
+      "license": "CC-BY-SA 4.0",
+      "licenseUrl": "http://creativecommons.org/licenses/by-sa/4.0/",
+      "upstream": "https://www.thomas-krenn.com/en/wiki/Linux_Storage_Stack_Diagram",
+      "files": {
+        "drawio": {
+          "path": "content/diagram/source/linux-storage-stack-v6.18.drawio",
+          "bytes": 145271,
+          "sha256": "7e1587b412cd91c4388ce09daad8b3680aa652899140e2bfe5be9895b413cee3"
+        },
+        "svg": {
+          "path": "content/diagram/source/linux-storage-stack-v6.18.svg",
+          "bytes": 542261,
+          "sha256": "755f9c45e19d7efe4118a9c430361f7aa967659f3d7975016dbd8c8f5f1575c2"
+        }
+      },
+      "attribution": {
+        "label": "The Linux Storage Stack Diagram https://www.thomas-krenn.com/en/wiki/Linux_Storage_Stack_Diagram Design Werner Fischer, support by Christoph Hellwig, Richard Weinberger et al. License: CC-BY-SA 4.0, see http://creativecommons.org/licenses/by-sa/4.0/",
+        "link": "https://www.thomas-krenn.com/en/wiki/Linux_Storage_Stack_Diagram"
+      },
+      "inventory": {
+        "mxCells": 360,
+        "vertexCells": 230,
+        "edgeCells": 128,
+        "userObjects": 78,
+        "linkedUserObjects": 77,
+        "uniqueUrls": 74,
+        "rawMxCellValueMatches": 179,
+        "uniqueLabelsRaw": 134,
+        "conceptNodes": 180,
+        "extractedEdges": 71,
+        "derivedContainsEdges": 180,
+        "droppedEdges": {
+          "noEndpoints": 53,
+          "unlabelledEndpoint": 2
+        },
+        "skipped": {
+          "edgeLabelCells": 24,
+          "ellipsisCells": 7
+        }
+      }
+    }
+  ]
+}

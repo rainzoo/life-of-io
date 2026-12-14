@@ -1,0 +1,587 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	ArrowDown,
+	ArrowUp,
+	ExternalLink,
+	List,
+	Map as MapIcon,
+	Pause,
+	Play,
+	RotateCcw,
+	Search,
+	SkipBack,
+	SkipForward,
+	X,
+	ZoomIn,
+	ZoomOut,
+} from "lucide-react";
+
+export interface DiagramNode {
+	id: string;
+	slug: string;
+	label: string;
+	href: string | null;
+	containers: string[];
+	portal: boolean;
+	targetSource: string | null;
+	occurrences: { x: number | null; y: number | null; width: number | null; height: number | null }[];
+}
+export interface DiagramEdge {
+	from: string;
+	to: string;
+	type: string;
+	derived?: boolean;
+}
+export interface Snippet {
+	nodeId: string;
+	sourceUrl: string;
+	text: string | null;
+	error: string | null;
+	title: string | null;
+}
+export interface JourneyStep {
+	title: string;
+	nodeIds: string[];
+	text: string;
+	extension?: boolean;
+}
+export interface Journey {
+	id: string;
+	label: string;
+	command: string;
+	blurb: string;
+	pathDiffWith?: string;
+	steps: JourneyStep[];
+}
+
+const BANDS = [
+	{ id: "apps", label: "Applications & syscalls", maxY: 140 },
+	{ id: "vfs", label: "VFS & filesystems", maxY: 560 },
+	{ id: "optional", label: "Devices on top of block devices (optional)", maxY: 750 },
+	{ id: "block", label: "Block layer", maxY: 930 },
+	{ id: "drivers", label: "Drivers, transports & devices", maxY: 1460 },
+	{ id: "physical", label: "Physical devices", maxY: Infinity },
+];
+const VIEW_W = 1240;
+const NODE_W = 148;
+const NODE_H = 34;
+const COLS = 8;
+
+interface Pt {
+	x: number;
+	y: number;
+	band: string;
+}
+function layout(nodes: DiagramNode[]): { pos: Map<string, Pt>; height: number; bands: { id: string; label: string; y: number; height: number }[] } {
+	const pos = new Map<string, Pt>();
+	const bandOf = (n: DiagramNode) => {
+		const y = n.occurrences.find((o) => o.y != null)?.y ?? 0;
+		return BANDS.find((b) => y < b.maxY) ?? BANDS[BANDS.length - 1];
+	};
+	let cursor = 12;
+	const bands: { id: string; label: string; y: number; height: number }[] = [];
+	for (const band of BANDS) {
+		const members = nodes
+			.filter((n) => bandOf(n).id === band.id)
+			.sort((a, b) => {
+				const ax = a.occurrences.find((o) => o.x != null)?.x ?? 0;
+				const bx = b.occurrences.find((o) => o.x != null)?.x ?? 0;
+				return ax - bx || a.label.localeCompare(b.label);
+			});
+		const rows = Math.max(1, Math.ceil(members.length / COLS));
+		const height = rows * (NODE_H + 8) + 30;
+		bands.push({ id: band.id, label: band.label, y: cursor, height });
+		members.forEach((n, i) => {
+			const col = i % COLS;
+			const row = Math.floor(i / COLS);
+			pos.set(n.id, {
+				x: 16 + col * (NODE_W + 8),
+				y: cursor + 26 + row * (NODE_H + 8),
+				band: band.id,
+			});
+		});
+		cursor += height + 10;
+	}
+	return { pos, height: cursor, bands };
+}
+
+export default function StorageStackApp({
+	nodes,
+	edges,
+	snippets,
+	journeys,
+}: {
+	nodes: DiagramNode[];
+	edges: DiagramEdge[];
+	snippets: Snippet[];
+	journeys: Journey[];
+}) {
+	const snippetById = useMemo(() => new Map(snippets.map((s) => [s.nodeId, s])), [snippets]);
+	const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+	const flowEdges = useMemo(() => edges.filter((e) => !e.derived && e.from !== e.to), [edges]);
+	const { pos, height, bands } = useMemo(() => layout(nodes), [nodes]);
+
+	const initial = useMemo(() => {
+		if (typeof window === "undefined") return {};
+		const p = new URLSearchParams(window.location.search);
+		return Object.fromEntries(p.entries());
+	}, []);
+	const [journeyId, setJourneyId] = useState(initial.journey && journeys.some((j) => j.id === initial.journey) ? initial.journey : "write");
+	const journey = journeys.find((j) => j.id === journeyId) ?? journeys[0];
+	const [stepIdx, setStepIdx] = useState(() => {
+		const n = journeys.find((j) => j.id === (initial.journey || "write")) ?? journeys[0];
+		const s = Number(initial.step ?? 0);
+		return Number.isInteger(s) && s >= 0 && s < n.steps.length ? s : 0;
+	});
+	const [selectedId, setSelectedId] = useState<string | null>(initial.node && nodeById.has(initial.node) ? initial.node : null);
+	const [playing, setPlaying] = useState(false);
+	const [speed, setSpeed] = useState(1);
+	const [focusMode, setFocusMode] = useState(initial.focus !== "all");
+	const [view, setView] = useState<"map" | "list">(initial.view === "list" ? "list" : "map");
+	const [filter, setFilter] = useState<string | null>(initial.filter || null);
+	const [query, setQuery] = useState("");
+	const [paletteOpen, setPaletteOpen] = useState(false);
+	const [paletteIdx, setPaletteIdx] = useState(0);
+	const [scale, setScale] = useState(1);
+	const [pan, setPan] = useState({ x: 0, y: 0 });
+	const [notices] = useState<string[]>(() =>
+		initial.node && !nodeById.has(initial.node)
+			? [`No diagram node “${initial.node}”. Showing the ${journeyId} journey instead — try Search (⌘K).`]
+			: [],
+	);
+	const dragRef = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
+	const searchRef = useRef<HTMLInputElement>(null);
+
+	const step = journey.steps[stepIdx];
+	const stepNodeSet = useMemo(() => new Set(journey.steps.flatMap((s) => s.nodeIds)), [journey]);
+	const activeNodeSet = useMemo(() => new Set(step?.nodeIds ?? []), [step]);
+
+	// neighbours of a node via extracted edges
+	const neighbours = useCallback(
+		(id: string) => {
+			const up: string[] = [];
+			const down: string[] = [];
+			for (const e of flowEdges) {
+				if (e.to === id) up.push(e.from);
+				if (e.from === id) down.push(e.to);
+			}
+			return { up: [...new Set(up)], down: [...new Set(down)] };
+		},
+		[flowEdges],
+	);
+	const visibleSet = useMemo(() => {
+		const s = new Set<string>(stepNodeSet);
+		for (const e of flowEdges) {
+			if (s.has(e.from)) s.add(e.to);
+			if (s.has(e.to)) s.add(e.from);
+		}
+		return s;
+	}, [flowEdges, stepNodeSet]);
+
+	const nodeOpacity = (id: string) => {
+		const n = nodeById.get(id);
+		if (filter && !(n?.containers.includes(filter) || n?.slug === filter)) return 0.25;
+		if (!focusMode) return 1;
+		if (activeNodeSet.has(id)) return 1;
+		if (stepNodeSet.has(id)) return 0.9;
+		if (visibleSet.has(id)) return 0.55;
+		return 0.22;
+	};
+
+	const selectNode = useCallback(
+		(id: string, focus = false) => {
+			setSelectedId(id);
+			if (focus) {
+				const p = pos.get(id);
+				if (p) setPan({ x: 300 - p.x * scale, y: 120 - p.y * scale });
+			}
+		},
+		[pos, scale],
+	);
+
+	// URL mirrors all state
+	useEffect(() => {
+		const p = new URLSearchParams();
+		p.set("journey", journeyId);
+		p.set("step", String(stepIdx));
+		if (selectedId) p.set("node", selectedId);
+		if (view !== "map") p.set("view", view);
+		if (filter) p.set("filter", filter);
+		if (!focusMode) p.set("focus", "all");
+		window.history.replaceState({}, "", `${window.location.pathname}?${p.toString()}`);
+	}, [journeyId, stepIdx, selectedId, view, filter, focusMode]);
+
+	// autoplay (interruptible: any manual nav sets playing false in handlers)
+	useEffect(() => {
+		if (!playing) return;
+		if (stepIdx >= journey.steps.length - 1) return;
+		const t = setTimeout(() => {
+			const next = Math.min(stepIdx + 1, journey.steps.length - 1);
+			setStepIdx(next);
+			if (next >= journey.steps.length - 1) setPlaying(false);
+		}, 3400 / speed);
+		return () => clearTimeout(t);
+	}, [playing, stepIdx, journey, speed]);
+
+	const goStep = (i: number) => {
+		setPlaying(false);
+		const c = Math.max(0, Math.min(i, journey.steps.length - 1));
+		setStepIdx(c);
+		const first = journey.steps[c]?.nodeIds[0];
+		if (first) setSelectedId(first);
+	};
+
+	const searchResults = useMemo(() => {
+		const q = query.trim().toLowerCase();
+		if (!q) return [];
+		return nodes
+			.filter((n) => n.label.toLowerCase().includes(q) || n.id.includes(q))
+			.slice(0, 12);
+	}, [query, nodes]);
+
+	// keyboard
+	useEffect(() => {
+		const onKey = (ev: KeyboardEvent) => {
+			const target = ev.target as HTMLElement | null;
+			const typing = target?.closest("input, textarea, select, [contenteditable]");
+			if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") {
+				ev.preventDefault();
+				setPaletteOpen(true);
+				setTimeout(() => searchRef.current?.focus(), 30);
+				return;
+			}
+			if (paletteOpen) {
+				if (ev.key === "Escape") setPaletteOpen(false);
+				if (ev.key === "ArrowDown") { ev.preventDefault(); setPaletteIdx((i) => Math.min(i + 1, searchResults.length - 1)); }
+				if (ev.key === "ArrowUp") { ev.preventDefault(); setPaletteIdx((i) => Math.max(i - 1, 0)); }
+				if (ev.key === "Enter" && searchResults[paletteIdx]) {
+					selectNode(searchResults[paletteIdx].id, true);
+					setPaletteOpen(false);
+					setQuery("");
+				}
+				return;
+			}
+			if (typing) return;
+			if (ev.key === "ArrowRight") goStep(stepIdx + 1);
+			else if (ev.key === "ArrowLeft") goStep(stepIdx - 1);
+			else if (ev.key === " ") {
+				if (target?.closest("button, a")) return;
+				ev.preventDefault();
+				setPlaying((p) => !p);
+			}
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	});
+
+	const selected = selectedId ? nodeById.get(selectedId) : undefined;
+	const selSnippet = selectedId ? snippetById.get(selectedId) : undefined;
+	const selNeighbours = selectedId ? neighbours(selectedId) : { up: [], down: [] };
+	const containerFilters = useMemo(
+		() => [...new Set(nodes.flatMap((n) => n.containers))].sort(),
+		[nodes],
+	);
+
+	return (
+		<div className="flex min-h-0 flex-1 flex-col">
+			{/* Toolbar */}
+			<div className="flex flex-wrap items-center gap-2 border-b border-line bg-panel px-3 py-2" role="toolbar" aria-label="Explore toolbar">
+				<button
+					type="button"
+					className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-line bg-paper px-3 text-sm hover:border-ink"
+					onClick={() => { setPaletteOpen(true); setTimeout(() => searchRef.current?.focus(), 30); }}
+				>
+					<Search size={16} aria-hidden /> Search nodes
+					<kbd className="rounded border border-line bg-panel px-1 font-mono text-xs">⌘K</kbd>
+				</button>
+				<button type="button" aria-pressed={view === "list"} className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-line bg-paper px-3 text-sm hover:border-ink" onClick={() => setView(view === "map" ? "list" : "map")}>
+					{view === "map" ? <List size={16} aria-hidden /> : <MapIcon size={16} aria-hidden />}
+					{view === "map" ? "List view" : "Map view"}
+				</button>
+				<label className="inline-flex min-h-11 cursor-pointer items-center gap-2 px-2 text-sm">
+					<input type="checkbox" checked={focusMode} onChange={(e) => setFocusMode(e.target.checked)} className="size-4 accent-[#a85b00]" />
+					Journey focus mode
+				</label>
+				{view === "map" && (
+					<span className="ml-auto inline-flex items-center gap-1" aria-label="Zoom controls">
+						<button type="button" aria-label="Zoom out" className="inline-flex size-11 items-center justify-center rounded-md border border-line bg-paper hover:border-ink" onClick={() => setScale((s) => Math.max(0.35, s / 1.25))}><ZoomOut size={16} aria-hidden /></button>
+						<span className="tabular w-12 text-center text-sm" aria-live="off">{Math.round(scale * 100)}%</span>
+						<button type="button" aria-label="Zoom in" className="inline-flex size-11 items-center justify-center rounded-md border border-line bg-paper hover:border-ink" onClick={() => setScale((s) => Math.min(3, s * 1.25))}><ZoomIn size={16} aria-hidden /></button>
+						<button type="button" aria-label="Reset view" className="inline-flex size-11 items-center justify-center rounded-md border border-line bg-paper hover:border-ink" onClick={() => { setScale(1); setPan({ x: 0, y: 0 }); }}><RotateCcw size={16} aria-hidden /></button>
+					</span>
+				)}
+			</div>
+
+			{paletteOpen && (
+				<div className="relative z-30 border-b border-line bg-panel px-3 py-2" role="search">
+					<div className="flex items-center gap-2">
+						<Search size={16} aria-hidden className="shrink-0 text-muted" />
+						<input
+							ref={searchRef}
+							value={query}
+							onChange={(e) => { setQuery(e.target.value); setPaletteIdx(0); }}
+							placeholder="Search labels, /dev/* paths, ids… (e.g. /dev/mm)"
+							aria-label="Search diagram nodes"
+							className="min-h-11 w-full rounded-md border border-line bg-paper px-3 text-sm"
+						/>
+						<button type="button" aria-label="Close search" className="inline-flex size-11 items-center justify-center rounded-md hover:bg-panel-alt" onClick={() => setPaletteOpen(false)}><X size={16} aria-hidden /></button>
+					</div>
+					{query.trim() && (
+						searchResults.length ? (
+							<ul className="mt-1 max-h-64 overflow-auto" role="listbox" aria-label="Node search results">
+								{searchResults.map((n, i) => (
+									<li key={n.id}>
+										<button
+											type="button"
+											role="option"
+											aria-selected={i === paletteIdx}
+											className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-md px-3 text-left text-sm ${i === paletteIdx ? "bg-panel-alt" : "hover:bg-panel-alt"}`}
+											onMouseEnter={() => setPaletteIdx(i)}
+											onClick={() => { selectNode(n.id, true); setPaletteOpen(false); setQuery(""); }}
+										>
+											<span className="truncate">{n.label}</span>
+											<span className="shrink-0 font-mono text-xs text-muted">{n.id}</span>
+										</button>
+									</li>
+								))}
+							</ul>
+						) : (
+							<p className="px-3 py-2 text-sm text-muted">No nodes match “{query}”. Try <span className="font-mono">/dev/nvme</span>, <span className="font-mono">blk_mq</span>, or <span className="font-mono">dm-crypt</span>.</p>
+						)
+					)}
+				</div>
+			)}
+
+			{notices.map((msg) => (
+				<p key={msg} role="status" className="border-b border-line bg-panel-alt px-3 py-2 text-sm text-ink">{msg}</p>
+			))}
+
+			<div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+				{/* Journey rail */}
+				<nav aria-label="Journeys" className="shrink-0 border-b border-line bg-panel-alt p-3 lg:w-60 lg:border-b-0 lg:border-r">
+					<h2 className="text-sm font-semibold">Journeys</h2>
+					<ul className="mt-2 flex gap-2 overflow-x-auto lg:flex-col lg:overflow-visible" role="radiogroup" aria-label="Shell command journeys">
+						{journeys.map((j) => (
+							<li key={j.id} className="shrink-0 lg:shrink">
+								<button
+									type="button"
+									role="radio"
+									aria-checked={j.id === journeyId}
+									onClick={() => { setJourneyId(j.id); setStepIdx(0); setPlaying(false); const f = j.steps[0]?.nodeIds[0]; if (f) setSelectedId(f); }}
+									className={`min-h-11 w-full rounded-md border px-3 py-2 text-left ${j.id === journeyId ? "border-trace bg-panel" : "border-transparent hover:bg-panel"}`}
+								>
+									<span className="block text-sm font-medium">{j.label}</span>
+									<span className="block truncate font-mono text-xs text-muted" translate="no">{j.command}</span>
+								</button>
+							</li>
+						))}
+					</ul>
+					<p className="mt-3 hidden text-sm text-muted lg:block">{journey.blurb}</p>
+					{journey.pathDiffWith && (
+						<p className="mt-2 hidden rounded-md bg-panel p-2 text-xs text-muted lg:block">
+							Path diff: compare against the <button type="button" className="font-medium text-ink underline" onClick={() => { const j2 = journeys.find((x) => x.id === journey.pathDiffWith); if (j2) { setJourneyId(j2.id); setStepIdx(0); } }}>{journey.pathDiffWith}</button> journey (page-cache routing differs).
+						</p>
+					)}
+					<div className="mt-4 hidden lg:block">
+						<h3 className="text-sm font-semibold">Filter by container</h3>
+						<div className="mt-2 flex flex-wrap gap-1.5">
+							{containerFilters.slice(0, 14).map((c) => (
+								<button key={c} type="button" aria-pressed={filter === c} onClick={() => setFilter(filter === c ? null : c)} className={`min-h-8 rounded-full border px-2.5 text-xs ${filter === c ? "border-trace bg-panel font-semibold text-trace" : "border-line bg-panel hover:border-ink"}`}>
+									{nodeById.get(`stack:${c}`)?.label ?? c}
+								</button>
+							))}
+							{filter && <button type="button" className="min-h-8 rounded-full border border-line bg-paper px-2.5 text-xs underline" onClick={() => setFilter(null)}>Clear filter</button>}
+						</div>
+					</div>
+				</nav>
+
+				{/* Map / list */}
+				<div className="min-h-0 min-w-0 flex-1 overflow-hidden bg-paper" aria-label="Storage stack schematic map">
+					{view === "list" ? (
+						<div className="h-full overflow-auto p-3">
+							<table className="w-full text-left text-sm">
+								<thead><tr className="border-b border-line text-muted"><th className="py-2 pr-3 font-medium">Node</th><th className="py-2 pr-3 font-medium">Id</th><th className="py-2 pr-3 font-medium">Containers</th><th className="py-2 font-medium">Upstream doc</th></tr></thead>
+								<tbody>
+									{nodes.map((n) => (
+										<tr key={n.id} className={`border-b border-line/60 ${selectedId === n.id ? "bg-panel-alt" : ""}`}>
+											<td className="py-1.5 pr-3"><button type="button" className="min-h-11 font-medium underline-offset-2 hover:underline" onClick={() => selectNode(n.id)}>{n.label}</button></td>
+											<td className="py-1.5 pr-3 font-mono text-xs" translate="no">{n.id}</td>
+											<td className="py-1.5 pr-3 text-muted">{n.containers.join(", ")}</td>
+											<td className="py-1.5">{n.href ? <a className="underline" href={n.href} target="_blank" rel="noreferrer">Open upstream documentation</a> : <span className="text-muted">—</span>}</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					) : (
+						<div
+							className="relative h-full cursor-grab overflow-hidden active:cursor-grabbing"
+							style={{ touchAction: "manipulation" }}
+							onPointerDown={(e) => { dragRef.current = { sx: e.clientX, sy: e.clientY, ox: pan.x, oy: pan.y }; }}
+							onPointerMove={(e) => { const d = dragRef.current; if (d) setPan({ x: d.ox + e.clientX - d.sx, y: d.oy + e.clientY - d.sy }); }}
+							onPointerUp={() => { dragRef.current = null; }}
+							onPointerLeave={() => { dragRef.current = null; }}
+							role="application"
+							aria-label="Schematic map. Use list view for a tabular equivalent. Arrow keys step through the journey."
+						>
+							<p className="pointer-events-none absolute left-3 top-2 z-10 rounded bg-panel/85 px-2 py-1 text-xs text-muted" aria-hidden>
+								{journey.label} · step <span className="tabular">{stepIdx + 1}/{journey.steps.length}</span> · focus {focusMode ? "on" : "off"}
+							</p>
+							<div
+								className="absolute left-0 top-0 origin-top-left"
+								style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`, width: VIEW_W, height }}
+							>
+								<svg width={VIEW_W} height={height} className="absolute inset-0" aria-hidden>
+									{bands.map((b) => (
+										<g key={b.id}>
+											<rect x={4} y={b.y} width={VIEW_W - 8} height={b.height} rx={8} fill="none" stroke="#d4dae0" strokeDasharray="5 4" />
+											<text x={14} y={b.y + 17} fontSize={12} fill="#5a6572">{b.label}</text>
+										</g>
+									))}
+									{flowEdges.map((e, i) => {
+										const a = pos.get(e.from); const b = pos.get(e.to);
+										if (!a || !b) return null;
+										const vis = (!focusMode || (visibleSet.has(e.from) && visibleSet.has(e.to))) && (!filter || (nodeOpacity(e.from) > 0.3 && nodeOpacity(e.to) > 0.3));
+										const inSteppath = activeNodeSet.has(e.from) && activeNodeSet.has(e.to);
+										return (
+											<line key={i} x1={a.x + NODE_W / 2} y1={a.y + NODE_H} x2={b.x + NODE_W / 2} y2={b.y}
+												stroke={inSteppath ? "#a85b00" : e.type === "bypass" ? "#8a6d5a" : "#b9c2cb"}
+												strokeWidth={inSteppath ? 2.5 : 1.1}
+												strokeDasharray={e.type === "bypass" ? "5 3" : undefined}
+												opacity={vis ? (inSteppath ? 0.95 : 0.55) : 0.05} />
+										);
+									})}
+								</svg>
+								{nodes.map((n) => {
+									const p = pos.get(n.id);
+									if (!p) return null;
+									const isActive = activeNodeSet.has(n.id);
+									const isSelected = selectedId === n.id;
+									const inPath = stepNodeSet.has(n.id);
+									return (
+										<button
+											key={n.id}
+											type="button"
+											aria-label={n.label}
+											aria-pressed={isSelected}
+											onClick={() => selectNode(n.id)}
+											className="map-node absolute flex items-center justify-center overflow-hidden rounded border bg-panel px-1.5 text-center text-[11px] leading-tight"
+											style={{
+												left: p.x, top: p.y, width: NODE_W, height: NODE_H,
+												opacity: nodeOpacity(n.id),
+												borderColor: isActive ? "#a85b00" : isSelected ? "#0b5fff" : inPath ? "#a85b00" : "#d4dae0",
+												borderWidth: isActive || isSelected ? 2 : 1,
+												color: "#17202a",
+												fontWeight: isActive ? 700 : 500,
+											}}
+										>
+											<span className="line-clamp-2" translate={n.label.startsWith("/") ? "no" : undefined}>{n.label}</span>
+										</button>
+									);
+								})}
+							</div>
+						</div>
+					)}
+				</div>
+
+				{/* Inspector */}
+				<aside
+					aria-label="Node and step details"
+					className="shrink-0 overflow-y-auto border-t border-line bg-panel p-4 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-16 max-lg:z-20 max-lg:max-h-[42vh] max-lg:shadow-lg lg:w-[360px] lg:border-l lg:border-t-0"
+				>
+					<p className="text-xs uppercase tracking-wide text-muted">Step <span className="tabular">{stepIdx + 1} of {journey.steps.length}</span> · {journey.label}</p>
+					<h2 className="mt-1 text-lg font-semibold leading-snug" style={{ textWrap: "balance" }}>{step?.title}</h2>
+					{step?.extension && <p className="mt-1 inline-block rounded bg-panel-alt px-1.5 py-0.5 text-xs font-medium text-trace">EXTENSION — below the diagram’s bottom edge</p>}
+					<p className="mt-2 text-sm leading-relaxed">{step?.text}</p>
+
+					<hr className="my-4 border-line" />
+					{selected ? (
+						<div>
+							<p className="text-xs uppercase tracking-wide text-muted">Selected node</p>
+							<h3 className="mt-1 text-base font-semibold">{selected.label}</h3>
+							<p className="mt-0.5 font-mono text-xs text-muted" translate="no">{selected.id}</p>
+							<p className="mt-2">
+								{selected.portal ? (
+									<span className="rounded bg-panel-alt px-1.5 py-0.5 text-xs font-medium text-trace">PORTAL · physical device</span>
+								) : selSnippet?.text ? (
+									<span className="rounded bg-panel-alt px-1.5 py-0.5 text-xs font-medium">LINKED-DOC · has snippet</span>
+								) : (
+									<span className="rounded bg-panel-alt px-1.5 py-0.5 text-xs font-medium">IN-DIAGRAM</span>
+								)}
+							</p>
+							{selected.containers.length > 0 && (
+								<p className="mt-2 text-xs text-muted">In: {selected.containers.map((c) => nodeById.get(`stack:${c}`)?.label ?? c).join(" · ")}</p>
+							)}
+							{selSnippet?.text ? (
+								<figure className="mt-3 rounded-md bg-panel-alt p-3">
+									<blockquote className="text-sm leading-relaxed">“{selSnippet.text}”</blockquote>
+									<figcaption className="mt-2 text-xs text-muted">Verbatim from the node’s upstream documentation.</figcaption>
+								</figure>
+							) : (
+								<p className="mt-3 rounded-md bg-panel-alt p-3 text-sm text-muted">
+									{selected.href ? "No extractable snippet for this link — open the upstream documentation for the source text." : "This node carries no upstream link in the diagram."}
+								</p>
+							)}
+							{selected.href && (
+								<a className="mt-3 inline-flex min-h-11 items-center gap-1.5 font-medium text-focus underline" href={selected.href} target="_blank" rel="noreferrer">
+									Open upstream documentation <ExternalLink size={14} aria-hidden />
+								</a>
+							)}
+							{selected.portal && (
+								<button type="button" disabled title="A storage-device breakout diagram has not been registered yet" className="mt-2 flex min-h-11 w-full cursor-not-allowed items-center justify-center rounded-md border border-line bg-paper px-3 text-sm text-muted">
+									Enter device diagram — not yet registered
+								</button>
+							)}
+							<div className="mt-4 grid grid-cols-2 gap-3 text-sm">
+								<div>
+									<h4 className="flex items-center gap-1 font-medium"><ArrowUp size={14} aria-hidden /> Above</h4>
+									{selNeighbours.up.length ? selNeighbours.up.map((id) => (
+										<button key={id} type="button" className="mt-1 block min-h-8 text-left underline-offset-2 hover:underline" onClick={() => selectNode(id, true)}>{nodeById.get(id)?.label ?? id}</button>
+									)) : <p className="mt-1 text-muted">—</p>}
+								</div>
+								<div>
+									<h4 className="flex items-center gap-1 font-medium"><ArrowDown size={14} aria-hidden /> Below</h4>
+									{selNeighbours.down.length ? selNeighbours.down.map((id) => (
+										<button key={id} type="button" className="mt-1 block min-h-8 text-left underline-offset-2 hover:underline" onClick={() => selectNode(id, true)}>{nodeById.get(id)?.label ?? id}</button>
+									)) : <p className="mt-1 text-muted">—</p>}
+								</div>
+							</div>
+						</div>
+					) : (
+						<p className="text-sm text-muted">Select any node on the map (or press ⌘K to search) — its upstream documentation snippet appears here.</p>
+					)}
+				</aside>
+			</div>
+
+			{/* Scrubber */}
+			<div className="sticky bottom-0 z-30 flex min-h-16 items-center gap-2 border-t border-line bg-panel px-3 pb-[env(safe-area-inset-bottom)]" role="group" aria-label="Journey controls">
+				<button type="button" aria-label="Previous step" className="inline-flex size-11 items-center justify-center rounded-md border border-line hover:border-ink disabled:opacity-40" disabled={stepIdx === 0} onClick={() => goStep(stepIdx - 1)}><SkipBack size={16} aria-hidden /></button>
+				<button type="button" aria-label={playing ? "Pause" : "Play"} className="inline-flex size-11 items-center justify-center rounded-md bg-trace text-white hover:opacity-90" onClick={() => { if (stepIdx >= journey.steps.length - 1) setStepIdx(0); setPlaying((p) => !p); }}>
+					{playing ? <Pause size={16} aria-hidden /> : <Play size={16} aria-hidden />}
+				</button>
+				<button type="button" aria-label="Next step" className="inline-flex size-11 items-center justify-center rounded-md border border-line hover:border-ink disabled:opacity-40" disabled={stepIdx === journey.steps.length - 1} onClick={() => goStep(stepIdx + 1)}><SkipForward size={16} aria-hidden /></button>
+				<label className="sr-only" htmlFor="step-slider">Journey step</label>
+				<input
+					id="step-slider"
+					type="range"
+					min={0}
+					max={journey.steps.length - 1}
+					value={stepIdx}
+					onChange={(e) => goStep(Number(e.target.value))}
+					className="min-w-0 flex-1 accent-[#a85b00]"
+					aria-valuetext={`Step ${stepIdx + 1} of ${journey.steps.length}: ${step?.title ?? ""}`}
+				/>
+				<span className="tabular shrink-0 text-sm" aria-live="polite">{stepIdx + 1}/{journey.steps.length}</span>
+				<label className="hidden shrink-0 items-center gap-1 text-sm sm:inline-flex">
+					<span className="text-muted">Speed</span>
+					<select aria-label="Playback speed" value={speed} onChange={(e) => setSpeed(Number(e.target.value))} className="min-h-11 rounded-md border border-line bg-paper px-1.5">
+						<option value={1}>1×</option>
+						<option value={1.5}>1.5×</option>
+						<option value={2}>2×</option>
+					</select>
+				</label>
+				<span className="hidden max-w-56 truncate text-sm text-muted md:block" aria-hidden>{step?.title}</span>
+			</div>
+		</div>
+	);
+}

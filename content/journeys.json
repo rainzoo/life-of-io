@@ -1,0 +1,65 @@
+{
+	"journeys": [
+		{
+			"id": "write",
+			"label": "Write path",
+			"command": "echo \"Hello\" > file.txt",
+			"blurb": "Buffered write from shell redirection to durable storage",
+			"steps": [
+				{ "title": "Shell issues the redirect", "nodeIds": ["stack:applications-processes"], "text": "The shell forks, opens file.txt with O_WRONLY|O_CREAT|O_TRUNC for stdout, then execs echo. No kernel file state exists yet." },
+				{ "title": "open/create through VFS", "nodeIds": ["stack:vfs", "stack:ext4"], "text": "do_sys_open walks dentries to the parent inode; ext4_create allocates a new inode and adds the directory entry, journalled as one metadata transaction.", "extension": true },
+				{ "title": "write() copies to page cache", "nodeIds": ["stack:vfs", "stack:page-cache"], "text": "ksys_write dispatches to vfs_write and the filesystem's buffered write path; data lands in dirty folios in the page cache. The syscall can return before any device I/O." },
+				{ "title": "Writeback builds bios", "nodeIds": ["stack:struct-bio-operation-and-flags-target-device-bvec-list-bvec-iter-sector-size-index", "stack:ext4"], "text": "ext4_writepages turns dirty folios into bios: operation and flags, target device, bvec list, and bvec_iter over sector/size/index. Metadata is journalled (data=ordered: data blocks reach the device before the commit record).", "extension": true },
+				{ "title": "Block layer schedules", "nodeIds": ["stack:block-layer", "stack:blk-mq", "stack:i-o-scheduler"], "text": "submit_bio enters blk-mq; bios merge into requests and the chosen I/O scheduler (mq-deadline, kyber, or bfq) orders them across hardware queues." },
+				{ "title": "NVMe command submitted", "nodeIds": ["stack:nvme-layer", "stack:dev-nvmen", "stack:nvme-pci"], "text": "The NVMe driver posts a WRITE command to a submission queue and rings the doorbell; the controller fetches it over PCIe." },
+				{ "title": "Device persists the data", "nodeIds": ["stack:pcie-nvme"], "text": "Inside the device (below this diagram's bottom edge) the FTL maps the logical block to a physical NAND page, programs it with ECC, and later completes the command; fsync makes the write durable across power loss.", "extension": true }
+			]
+		},
+		{
+			"id": "read",
+			"label": "Read path",
+			"command": "cat file.txt",
+			"blurb": "Page-cache lookup, readahead, and copy-out to userspace",
+			"steps": [
+				{ "title": "open through VFS", "nodeIds": ["stack:applications-processes", "stack:vfs", "stack:ext4"], "text": "cat opens the file; the VFS resolves the path to the cached inode and returns a file descriptor." },
+				{ "title": "Cache hit or miss", "nodeIds": ["stack:page-cache"], "text": "read checks the page cache first. A hit copies straight from the folio; a miss falls through to the block layer and fetches from the device." },
+				{ "title": "Device read on miss", "nodeIds": ["stack:block-layer", "stack:nvme-layer", "stack:dev-nvmen"], "text": "On a miss the filesystem submits read bios; blk-mq and the NVMe driver fetch the blocks, and readahead pulls following pages in the same pass.", "extension": true },
+				{ "title": "Copy-out and close", "nodeIds": ["stack:page-cache", "stack:applications-processes"], "text": "Data is copied to the user buffer, the syscall returns the byte count, and the now-warm cache serves the next read from DRAM." }
+			]
+		},
+		{
+			"id": "touch",
+			"label": "Metadata only",
+			"command": "touch file.txt",
+			"blurb": "Timestamp update with no file data",
+			"steps": [
+				{ "title": "touch issues utimensat", "nodeIds": ["stack:applications-processes"], "text": "touch resolves the path and issues utimensat to update access/modification times. No data is written." },
+				{ "title": "VFS to ext4 timestamps", "nodeIds": ["stack:vfs", "stack:ext4"], "text": "The VFS marks the inode dirty with new timestamps; ext4 journals the metadata update as a single atomic transaction.", "extension": true },
+				{ "title": "Journal commit is the durability point", "nodeIds": ["stack:ext4", "stack:block-layer"], "text": "One journal commit through the block layer makes the update atomic: after a crash, replay applies all of it or none of it.", "extension": true }
+			]
+		},
+		{
+			"id": "mmap",
+			"label": "Memory map",
+			"command": "grep \"Hello\" file.txt",
+			"blurb": "Lazy mapping, page-fault driven reads, direct CPU access",
+			"steps": [
+				{ "title": "mmap establishes the VMA", "nodeIds": ["stack:applications-processes", "stack:vfs"], "text": "mmap reserves a virtual memory area backed by the file. No bytes are copied at map time." },
+				{ "title": "Fault maps the page", "nodeIds": ["stack:page-cache", "stack:ext4"], "text": "First touch faults: the kernel finds or fetches the folio in the page cache and maps it into the process. The CPU then reads DRAM directly — no copy_to_user on the hot path.", "extension": true },
+				{ "title": "Clean pages need no writeback", "nodeIds": ["stack:page-cache"], "text": "Read-only faults leave clean pages; teardown simply unmaps them. Nothing was dirtied, so nothing needs flushing." }
+			]
+		},
+		{
+			"id": "direct",
+			"label": "Direct I/O",
+			"command": "dd if=file.txt of=/dev/null iflag=direct",
+			"blurb": "Page-cache bypass with pinned user buffers",
+			"pathDiffWith": "write",
+			"steps": [
+				{ "title": "open with O_DIRECT", "nodeIds": ["stack:applications-processes", "stack:direct-i-o-o-direct"], "text": "dd opens with O_DIRECT; the kernel pins the user buffers and skips the page cache entirely. Compare: the write journey routes through Page cache." },
+				{ "title": "DMA straight to the block layer", "nodeIds": ["stack:direct-i-o-o-direct", "stack:block-layer", "stack:blk-mq"], "text": "The device DMAs between its queues and the pinned user pages via bios submitted directly to blk-mq, bypassing folio dirtying and writeback." },
+				{ "title": "Zero cache footprint", "nodeIds": ["stack:dev-nvmen", "stack:applications-processes"], "text": "Nothing is cached, so nothing needs flushing; a later buffered read will miss the cache and refetch from the device." }
+			]
+		}
+	]
+}

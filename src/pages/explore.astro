@@ -1,0 +1,45 @@
+---
+import "../styles.css";
+import StorageStackApp from "../islands/StorageStackApp";
+import nodesDoc from "../../content/diagram/nodes.json";
+import edgesDoc from "../../content/diagram/edges.json";
+import snippetsDoc from "../../content/diagram/snippets.json";
+import journeysDoc from "../../content/journeys.json";
+---
+
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="theme-color" content="#f6f7f8" />
+		<title>Explore · Life of I/O</title>
+		<meta
+			name="description"
+			content="Interactive Linux storage stack map (kernel 6.18): trace shell commands through VFS, page cache, block layer and NVMe, with upstream documentation for every node."
+		/>
+	</head>
+	<body>
+		<a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-panel focus:px-3 focus:py-2">
+			Skip to map
+		</a>
+		<div class="flex h-[100dvh] flex-col">
+			<header class="flex items-center gap-3 border-b border-line bg-panel px-3 py-2">
+				<a href="/" class="text-base font-semibold hover:text-trace">Life of I/O</a>
+				<span class="hidden text-sm text-muted sm:inline">Linux Storage Stack · Diagram 6.18 (2026-01-22)</span>
+				<span class="ml-auto hidden text-xs text-muted md:inline">
+					<a class="underline" href="https://www.thomas-krenn.com/en/wiki/Linux_Storage_Stack_Diagram">Werner Fischer et al.</a>
+					· <a class="underline" href="http://creativecommons.org/licenses/by-sa/4.0/">CC-BY-SA 4.0</a>
+				</span>
+			</header>
+			<main id="main" class="flex min-h-0 flex-1 flex-col">
+				<StorageStackApp
+					client:load
+					nodes={nodesDoc.nodes}
+					edges={edgesDoc.edges}
+					snippets={snippetsDoc.snippets}
+					journeys={journeysDoc.journeys}
+				/>
+			</main>
+		</div>
+	</body>
+</html>

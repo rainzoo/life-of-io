@@ -1,0 +1,152 @@
+# Design — Life of I/O (storage-stack rebuild)
+
+<!-- Design contract, written before code (fix all design issues first) and
+confirmed as-built at Phase 4: tokens/layout below match the Astro island. -->
+
+**Mode:** Operate (explore tool) + Read (inspector/learning). Persuade only
+on the landing page. **Physical scene:** a developer at a desk in daylight,
+large display, kernel docs open nearby; occasionally the same person on a
+phone, one-handed, interrupted. Light theme is forced by that scene and by
+the technical-drawing register; dark mode is out of scope for v1 (no
+half-shipped theme states).
+
+## Direction contract
+
+- **THESIS:** Follow one byte through the real stack. Refuses the category
+  default of the collapsed left-to-right pipeline timeline.
+- **OWN-WORLD:** Kernel technical drawing — hairline connectors on cool
+  paper, rectilinear node blocks, one tracer-amber path. Recognizable with
+  all copy removed: a wiring diagram, not a dashboard.
+- **STORY:** I type `echo "Hello" > file.txt`; the write journey lights its
+  path from shell to PCIe NVMe; each step's node evidence sits beside the
+  step; I can leave, share the URL, and resume mid-path.
+- **FIRST VIEWPORT:** The map, already in journey focus mode (write path
+  lit, rest dimmed), inspector showing step 1 + its node. Primary action
+  (▶ step / scrub) is at the bottom edge, thumb- and keyboard-reachable.
+- **FORM:** Schematic redraw (screen-first re-layout of the frozen graph),
+  list position 1 of 1 — direction pinned by user ("diagram is a reference,
+  not following it exactly"). `seed: none (pinned)`.
+- **FINISH:** "unreviewed and undocumented is unfinished; this build ends
+  with the finish review, the verdict, DESIGN.md, and every shipping
+  raster carrying its provenance".
+
+## Color (Restrained strategy)
+
+Accent carries state only (active path, selection), never decoration.
+
+| Token | Hex | Role |
+|---|---|---|
+| `paper` | `#F6F7F8` | App ground (cool neutral, not cream) |
+| `panel` | `#FFFFFF` | Inspector, rails, node blocks |
+| `panel-alt` | `#ECEFF2` | Second neutral layer: journey rail, scrubber bed |
+| `ink` | `#17202A` | Primary text, node labels |
+| `muted` | `#5A6572` | Secondary text, dimmed (non-path) nodes |
+| `line` | `#D4DAE0` | Hairline connectors, borders |
+| `trace` | `#A85B00` | THE accent: active journey path (≥3:1 graphic), current step |
+| `focus` | `#0B5FFF` | Focus ring only — always distinct from `trace` |
+| `success` | `#177245` | Durable/complete state only (e.g. fsync point) |
+| category hues (4, muted) | `#5B7A99` `#6E7F5C` `#8A6D5A` `#6C6A8A` | Legend/filter chips ONLY; never the path |
+
+Semantic states standardized: `hover` (ink 60%→100% + `line` darkens),
+`focus-visible` (2px `focus` ring, offset 2px), `active/selected` (`trace`),
+`disabled` (`muted` at 45%, no pointer), `dimmed` (non-path map nodes,
+`muted` 55% — still legible, never hidden).
+
+## Type
+
+One family: system sans stack (`-apple-system, "Segoe UI", Roboto, …`) —
+Operate surfaces earn familiarity; no display face anywhere. Fixed rem
+scale, ratio 1.125: `12 / 14 / 16 / 18 / 20 / 24`. Mono (`ui-monospace`
+stack) **only** for true identifiers — syscalls, `/dev/*` paths, node ids —
+which is subject-true, not decoration. `tabular-nums` for step counts and
+tallies. Sentence case everywhere in UI labels. Prose measure 65–75ch in
+the inspector; data-dense panels may run tighter.
+
+## Layout
+
+```
+┌ Header: Life of I/O · Diagram 6.18 · attribution · [List] [Search ⌘K] ┐
+├───────────┬─────────────────────────────────────────┬─────────────────┤
+│ Journeys  │  SCHEMATIC MAP (redrawn, §plan-12)      │ INSPECTOR       │
+│ rail:     │  vertical strata, branches preserved,   │ step n/N (mono, │
+│ 5 commands│  pan/zoom + minimap + zoom buttons,     │ tabular) + step │
+│ filters   │  journey path lit, rest dimmed          │ text ABOVE node │
+│ (≤4/view) │  breadcrumb: source / portal / node     │ evidence: label,│
+│           │                                         │ tier badge,     │
+│           │                                         │ snippet, ↑ ↓    │
+├───────────┴─────────────────────────────────────────┴─────────────────┤
+│ Scrubber: ⏮ ▶/⏸ ⏭ · slider · 4/20 · speed · reduced-motion aware     │
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+- Desktop ≥1024px: rail 240px, inspector 360px, map fluid. Inspector is a
+  **panel, never a modal**.
+- <1024px: rail collapses to journey chips row; inspector becomes a bottom
+  sheet (`overscroll-behavior: contain`, `env(safe-area-inset-bottom)`).
+- Touch targets ≥44×44px; pan/zoom always has − / % / + button and
+  keyboard equivalents (`+`/`−`/`0` when map focused). `touch-action:
+  manipulation` on controls.
+- Map nodes are real `<button>`s (SVG `<g role=button>` only if carrying
+  identical keyboard semantics — default: DOM buttons positioned over the
+  schematic layer). Arrow keys move focus along edges; roving tabindex.
+
+## Components & states
+
+Every interactive element ships all states: default, hover, focus-visible,
+active, disabled, (where async) loading-skeleton. Standard vocabulary:
+Radix/shadcn primitives inside the React island; same button shape and
+icon set (lucide, labelled or `aria-hidden`) everywhere.
+
+- **Journey rail:** radio-group semantics (one active journey), command in
+  mono + plain label. Switching journey resets step to 1 explicitly.
+- **Scrubber:** `<input type=range>` semantics via Radix Slider, labelled;
+  `aria-live=polite` announces "Step 4 of 20: Allocate inode" on change.
+  Autoplay >5s ⇒ pause control always visible; interruptible — any manual
+  scrub/seek stops playback immediately.
+- **Inspector:** tier badge (`IN-DIAGRAM` | `LINKED-DOC` | `EXTENSION`),
+  snippet blockquote with source link (link-only state when no snippet —
+  never fake text), ↑above/↓below neighbour buttons (focus moves to that
+  node), "Open upstream doc" as a real `<a>` (Cmd/Ctrl-click works).
+- **Search:** command palette (`⌘K`), autocomplete over labels + `/dev/*` +
+  aliases; empty state teaches ("Try `/dev/nvme`, `blk_mq`, `dm-crypt`…")
+  with recovery, never bare "No results".
+- **Invalid deep link** (`?node=nope`): inspector shows notice + closest
+  matches + button back to journey; map unaffected.
+- **List view:** full DOM table equivalent (134 rows, `content-visibility:
+  auto`), same selection/inspector behaviour. This is the accessibility
+  surface, not a fallback.
+- **Motion:** 150–250ms, `transform`/`opacity` only, explicit property
+  lists (never `transition: all`), `transform-origin` set per element.
+  Journey token travels real edge paths; under `prefers-reduced-motion`
+  it snaps. No page-load choreography, no scroll-triggered reveals.
+
+## Copy rules (authored text only)
+
+Active voice, sentence case, numerals for counts ("Step 4 of 20"), specific
+labels ("Open upstream documentation" not "Learn more"). Curly quotes,
+`…` (never `...`), non-breaking spaces in `⌘ K`. Technical identifiers get
+`translate="no"`. Upstream snippets and frozen labels are exempt — verbatim
+is the point (Vale scope, plan §10).
+
+## Issue register — critique findings, resolved pre-code
+
+| # | Finding (impeccable critique / web guidelines) | Resolution in this design | Enforced by |
+|---|---|---|---|
+| 1 | Wall of options: 134 labels + journeys + filters at once | Focus mode default; ≤4 primary choices per decision point; category filters collapsed behind "Show all"/filter menu | Design review, Phase 1 exit |
+| 2 | Visual noise floor: poster gives every node equal weight | Schematic redraw; path+neighbours full weight, rest dimmed; one accent | Phase 1 screenshot check |
+| 3 | Memory bridge: step text vs node evidence in separate places | Single inspector: step text above its node's evidence | Phase 2 exit |
+| 4 | Hidden navigation after zoom/pan | Breadcrumb (source/portal/node) always visible; minimap; reset-view button | Phase 1 exit |
+| 5 | Jargon barrier | Mono identifiers defined by their LINKED-DOC snippet in-pane; first-use expansions in EXTENSION narration (Vale) | Vale + Phase 0 freeze |
+| 6 | Embed-SVG plan: unresponsive, inaccessible, unextensible | Superseded (§12): redrawn DOM schematic, graph-equality verification | `content:check` graph diff |
+| 7 | Gesture-only zoom (pinch) | Buttons + keyboard zoom alternatives; pan via drag AND List view | Web-guidelines gate, Phase 3 |
+| 8 | Deep-link state incomplete | URL mirrors source/node/journey/step/filters; invalid values recover gracefully | Phase 2/3 exit |
+| 9 | Icon-only controls unlabeled | Every icon button `aria-label`; decorative icons `aria-hidden` | Lint + review |
+| 10 | Motion that can't be interrupted / reduced-motion | Scrub/seek interrupts autoplay; token snaps under reduced motion; 150–250ms state-only motion | Phase 2 exit |
+| 11 | Mobile: inspector modal traps, thumb-unreachable actions | Bottom sheet (not modal), primary transport at bottom edge, safe-area insets, ≥44px targets | Phase 1/3 |
+| 12 | Edge semantics invented by extraction | Typed edges curated in Phase 0 (`flows-to`/`contains`/`portal`/`bypass`) recorded in ERRATA | Freeze protocol |
+
+## Deferred (explicit, not forgotten)
+
+Dark mode (needs its own token pass — shipping half a theme is worse than
+none); per-node indexable pages (only if SEO/sharing scope appears);
+device-breakout UI (plan §11 — schema hooks only until that source exists).

@@ -16,7 +16,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run content:check
-      - run: npx tsc --noEmit
+      - run: npm run diagram:check
+      - run: npx astro check
       - run: npm run build
       - run: npx eslint src/ --max-warnings 0
       - run: npx knip

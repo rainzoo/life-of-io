@@ -31,7 +31,21 @@ repos: # 1. General Hygiene & Security
     hooks:
       - id: check-github-workflows
 
-  # Knip (uses the project's own node_modules via npx — no isolated env needed)
+  # Vale prose/terminology (local binary: brew install vale)
+# Scope: authored Markdown only — frozen snippets/diagram JSON are verbatim
+# upstream text and are never linted (plan §10).
+  - repo: local
+    hooks:
+      - id: vale
+        name: vale
+        entry: vale
+        language: system
+        types: [markdown]
+        files: ^(PRODUCT\.md|DESIGN\.md|docs/storage-stack-diagram-plan\.md|content/)
+        args: ["--minAlertLevel=error"]
+        description: "Prose and terminology rules for authored Markdown (see .vale.ini)."
+
+# Knip (uses the project's own node_modules via npx — no isolated env needed)
   - repo: local
     hooks:
       - id: knip

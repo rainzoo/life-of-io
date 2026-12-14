@@ -1,0 +1,62 @@
+---
+import "../styles.css";
+import journeysDoc from "../../content/journeys.json";
+
+const journeys = journeysDoc.journeys;
+---
+
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="theme-color" content="#f6f7f8" />
+		<title>Life of I/O — Linux Storage Stack, traced</title>
+		<meta
+			name="description"
+			content="Follow a shell command through the Linux storage stack (kernel 6.18): five journeys traced over the real topology, every node linked to its upstream documentation."
+		/>
+	</head>
+	<body>
+		<main class="mx-auto max-w-3xl px-5 pb-16 pt-14">
+			<p class="font-mono text-sm text-muted" translate="no">kernel 6.18 · diagram v6.18 (2026-01-22)</p>
+			<h1 class="mt-2 text-3xl font-semibold leading-tight" style="text-wrap: balance">
+				Where does your shell command actually go?
+			</h1>
+			<p class="mt-4 text-base leading-relaxed text-ink/85">
+				One byte travels from <span class="font-mono" translate="no">echo "Hello" &gt; file.txt</span> through the
+				VFS, the page cache, the block layer, and the NVMe queues — or it doesn’t, on a
+				<span class="font-mono" translate="no">cat</span> cache hit. Pick a command and trace its path over
+				the real storage-stack topology; every component opens its own upstream documentation.
+			</p>
+
+			<ul class="mt-8 grid gap-3 sm:grid-cols-2">
+				{
+					journeys.map((j) => (
+						<li>
+							<a
+								href={`/explore?journey=${j.id}`}
+								class="block min-h-11 rounded-lg border border-line bg-panel p-4 hover:border-trace focus-visible:outline-focus"
+							>
+								<span class="block font-medium">{j.label}</span>
+								<span class="mt-1 block truncate font-mono text-sm text-muted" translate="no">{j.command}</span>
+								<span class="mt-1 block text-sm text-muted">{j.blurb}</span>
+							</a>
+						</li>
+					))
+				}
+			</ul>
+
+			<p class="mt-8 text-sm text-muted">
+				Or <a class="font-medium text-ink underline" href="/explore">open the full map</a> and search any of the
+				180 components — filesystems, dm targets, schedulers, <span class="font-mono" translate="no">/dev/*</span> nodes.
+			</p>
+
+			<footer class="mt-14 border-t border-line pt-4 text-xs leading-relaxed text-muted">
+				Based on The Linux Storage Stack Diagram (Linux Kernel 6.18), Werner Fischer et al. —
+				<a class="underline" href="https://www.thomas-krenn.com/en/wiki/Linux_Storage_Stack_Diagram">thomas-krenn.com</a>,
+				licensed <a class="underline" href="http://creativecommons.org/licenses/by-sa/4.0/">CC-BY-SA 4.0</a>.
+				Topology and labels are reproduced from the diagram; layout and journeys are this site’s own.
+			</footer>
+		</main>
+	</body>
+</html>

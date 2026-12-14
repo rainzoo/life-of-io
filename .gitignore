@@ -1,3 +1,4 @@
+.claude
 # Logs
 logs
 *.log
@@ -27,4 +28,4 @@ dist-ssr
 .agents/*
 .agent/*
 .cline/*
-
+.astro

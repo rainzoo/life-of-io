@@ -1,0 +1,11 @@
+extends: existence
+message: "Avoid audience framing in authored technical copy: '%s'"
+level: error
+ignorecase: true
+tokens:
+  - "for beginners"
+  - "simply put"
+  - "you will learn"
+  - "easy to understand"
+  - "as you can see"
+  - "just simply"
