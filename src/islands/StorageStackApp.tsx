@@ -65,6 +65,13 @@ const BANDS = [
 	{ id: "drivers", label: "Drivers, transports & devices", maxY: 1460, tint: "#E3EEF1", hue: "#4E7A86" },
 	{ id: "physical", label: "Physical devices", maxY: Infinity, tint: "#F0ECE6", hue: "#7A7264" },
 ];
+// Short curated filter list: six diagram container groups (the boxed
+// groups components belong to in the frozen data) spanning the stack —
+// the three filesystem groups, device mapper, SCSI low-level, physical
+// devices. (Previously: first 14 of 20 groups alphabetically, which
+// arbitrarily excluded VFS, the largest group.) Any other group remains
+// usable via deep link (?filter=) and visible in List view's "Part of".
+const FILTER_GROUPS = ["vfs", "block-based-fs", "network-fs", "device-mapper-dm", "scsi-low-level-drivers", "physical-devices"];
 const VIEW_W = 1240;
 const NODE_W = 148;
 const NODE_H = 34;
@@ -447,7 +454,7 @@ export default function StorageStackApp({
 	const selSnippet = selectedId ? snippetById.get(selectedId) : undefined;
 	const selNeighbours = selectedId ? neighbours(selectedId) : { up: [], down: [] };
 	const containerFilters = useMemo(
-		() => [...new Set(nodes.flatMap((n) => n.containers))].sort(),
+		() => FILTER_GROUPS.filter((slug) => nodes.some((n) => n.slug === slug)),
 		[nodes],
 	);
 
@@ -556,14 +563,16 @@ export default function StorageStackApp({
 						</p>
 					)}
 					<div className="mt-4 hidden lg:block">
-						<h3 className="text-sm font-semibold">Filter by diagram group</h3>
+						<div className="flex items-center justify-between gap-2">
+							<h3 className="text-sm font-semibold">Filter by diagram group</h3>
+							{filter && <button type="button" className="shrink-0 text-xs font-medium underline" onClick={() => setFilter(null)}>Clear filter</button>}
+						</div>
 						<div className="mt-2 flex flex-wrap gap-1.5">
-							{containerFilters.slice(0, 14).map((c) => (
+							{containerFilters.map((c) => (
 								<button key={c} type="button" aria-pressed={filter === c} onClick={() => setFilter(filter === c ? null : c)} className={`min-h-8 rounded-full border px-2.5 text-xs ${filter === c ? "border-trace bg-panel font-semibold text-trace" : "border-line bg-panel hover:border-ink"}`}>
 									{nodeById.get(`stack:${c}`)?.label ?? c}
 								</button>
 							))}
-							{filter && <button type="button" className="min-h-8 rounded-full border border-line bg-paper px-2.5 text-xs underline" onClick={() => setFilter(null)}>Clear filter</button>}
 						</div>
 					</div>
 				</nav>
