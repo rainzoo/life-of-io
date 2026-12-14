@@ -46,6 +46,7 @@ Accent carries state only (active path, selection), never decoration.
 | `focus` | `#0B5FFF` | Focus ring only — always distinct from `trace` |
 | `success` | `#177245` | Durable/complete state only (e.g. fsync point) |
 | category hues (4, muted) | `#5B7A99` `#6E7F5C` `#8A6D5A` `#6C6A8A` | Legend/filter chips ONLY; never the path |
+| band tints (6, pale) | `#E9EEF3` `#EAF0E3` `#F3ECE4` `#ECEAF3` `#E3EEF1` `#F0ECE6` | Map band grounds + node top strip + band label hue; layer identity only, never journey state |
 
 Semantic states standardized: `hover` (ink 60%→100% + `line` darkens),
 `focus-visible` (2px `focus` ring, offset 2px), `active/selected` (`trace`),
@@ -119,6 +120,11 @@ icon set (lucide, labelled or `aria-hidden`) everywhere.
   lists (never `transition: all`), `transform-origin` set per element.
   Journey token travels real edge paths; under `prefers-reduced-motion`
   it snaps. No page-load choreography, no scroll-triggered reveals.
+  Step changes reveal nodes in path order (staggered delay, numbered
+  badges), real diagram edges incident to the current step march downward
+  with arrowheads, earlier steps stay tinted as the travelled trace, and
+  the camera follows only when the active centre is off-screen. `trace`
+  remains the sole path accent; band tints encode layer only.
 
 ## Copy rules (authored text only)
 

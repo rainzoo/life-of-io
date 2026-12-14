@@ -55,12 +55,12 @@ export interface Journey {
 }
 
 const BANDS = [
-	{ id: "apps", label: "Applications & syscalls", maxY: 140 },
-	{ id: "vfs", label: "VFS & filesystems", maxY: 560 },
-	{ id: "optional", label: "Devices on top of block devices (optional)", maxY: 750 },
-	{ id: "block", label: "Block layer", maxY: 930 },
-	{ id: "drivers", label: "Drivers, transports & devices", maxY: 1460 },
-	{ id: "physical", label: "Physical devices", maxY: Infinity },
+	{ id: "apps", label: "Applications & syscalls", maxY: 140, tint: "#E9EEF3", hue: "#5B7A99" },
+	{ id: "vfs", label: "VFS & filesystems", maxY: 560, tint: "#EAF0E3", hue: "#6E7F5C" },
+	{ id: "optional", label: "Devices on top of block devices (optional)", maxY: 750, tint: "#F3ECE4", hue: "#8A6D5A" },
+	{ id: "block", label: "Block layer", maxY: 930, tint: "#ECEAF3", hue: "#6C6A8A" },
+	{ id: "drivers", label: "Drivers, transports & devices", maxY: 1460, tint: "#E3EEF1", hue: "#4E7A86" },
+	{ id: "physical", label: "Physical devices", maxY: Infinity, tint: "#F0ECE6", hue: "#7A7264" },
 ];
 const VIEW_W = 1240;
 const NODE_W = 148;
@@ -151,10 +151,18 @@ export default function StorageStackApp({
 	);
 	const dragRef = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
 	const searchRef = useRef<HTMLInputElement>(null);
+	const mapRef = useRef<HTMLDivElement>(null);
+	const [camAnim, setCamAnim] = useState(false);
+	const camTimerRef = useRef<number | null>(null);
+	const followedKeyRef = useRef<string | null>(null);
 
 	const step = journey.steps[stepIdx];
 	const stepNodeSet = useMemo(() => new Set(journey.steps.flatMap((s) => s.nodeIds)), [journey]);
 	const activeNodeSet = useMemo(() => new Set(step?.nodeIds ?? []), [step]);
+	// Order of nodes within the current step (path order in journey data) drives the staggered reveal + badges.
+	const activeOrder = useMemo(() => new Map((step?.nodeIds ?? []).map((id, i) => [id, i])), [step]);
+	// Nodes from earlier steps stay tinted: the trace you have already travelled.
+	const visitedSet = useMemo(() => new Set(journey.steps.slice(0, stepIdx).flatMap((s) => s.nodeIds)), [journey, stepIdx]);
 
 	// neighbours of a node via extracted edges
 	const neighbours = useCallback(
@@ -198,6 +206,36 @@ export default function StorageStackApp({
 		},
 		[pos, scale],
 	);
+
+	// Camera follow: on step/journey change, pan so the active nodes are in view
+	// (only when their centre is off-screen — never fight a deliberate pan).
+	useEffect(() => {
+		const key = `${journeyId}:${stepIdx}`;
+		if (followedKeyRef.current === key) return;
+		const isFirst = followedKeyRef.current === null;
+		followedKeyRef.current = key;
+		if (isFirst || view !== "map") return;
+		const raf = requestAnimationFrame(() => {
+			const el = mapRef.current;
+			if (!el) return;
+			const pts = [...activeNodeSet].flatMap((id) => {
+				const p = pos.get(id);
+				return p ? [p] : [];
+			});
+			if (!pts.length) return;
+			const cx = (Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x)) + NODE_W) / 2;
+			const cy = (Math.min(...pts.map((p) => p.y)) + Math.max(...pts.map((p) => p.y)) + NODE_H) / 2;
+			const sx = pan.x + cx * scale;
+			const sy = pan.y + cy * scale;
+			if (sx > 48 && sx < el.clientWidth - 48 && sy > 48 && sy < el.clientHeight - 48) return;
+			const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+			setCamAnim(!reduced);
+			setPan({ x: el.clientWidth / 2 - cx * scale, y: el.clientHeight / 2 - cy * scale });
+			if (camTimerRef.current) window.clearTimeout(camTimerRef.current);
+			if (!reduced) camTimerRef.current = window.setTimeout(() => setCamAnim(false), 320);
+		});
+		return () => cancelAnimationFrame(raf);
+	}, [journeyId, stepIdx, view, activeNodeSet, pos, pan, scale]);
 
 	// URL mirrors all state
 	useEffect(() => {
@@ -415,9 +453,10 @@ export default function StorageStackApp({
 						</div>
 					) : (
 						<div
+							ref={mapRef}
 							className="relative h-full cursor-grab overflow-hidden active:cursor-grabbing"
 							style={{ touchAction: "manipulation" }}
-							onPointerDown={(e) => { dragRef.current = { sx: e.clientX, sy: e.clientY, ox: pan.x, oy: pan.y }; }}
+							onPointerDown={(e) => { setCamAnim(false); dragRef.current = { sx: e.clientX, sy: e.clientY, ox: pan.x, oy: pan.y }; }}
 							onPointerMove={(e) => { const d = dragRef.current; if (d) setPan({ x: d.ox + e.clientX - d.sx, y: d.oy + e.clientY - d.sy }); }}
 							onPointerUp={() => { dragRef.current = null; }}
 							onPointerLeave={() => { dragRef.current = null; }}
@@ -428,27 +467,49 @@ export default function StorageStackApp({
 								{journey.label} · step <span className="tabular">{stepIdx + 1}/{journey.steps.length}</span> · focus {focusMode ? "on" : "off"}
 							</p>
 							<div
-								className="absolute left-0 top-0 origin-top-left"
+								className={`absolute left-0 top-0 origin-top-left ${camAnim ? "cam-anim" : ""}`}
 								style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`, width: VIEW_W, height }}
 							>
 								<svg width={VIEW_W} height={height} className="absolute inset-0" aria-hidden>
-									{bands.map((b) => (
-										<g key={b.id}>
-											<rect x={4} y={b.y} width={VIEW_W - 8} height={b.height} rx={8} fill="none" stroke="#d4dae0" strokeDasharray="5 4" />
-											<text x={14} y={b.y + 17} fontSize={12} fill="#5a6572">{b.label}</text>
-										</g>
-									))}
+									<defs>
+										<marker id="arrow-active" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+											<path d="M0,0 L7,3 L0,6 Z" fill="#a85b00" />
+										</marker>
+										<marker id="arrow-idle" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+											<path d="M0,0 L7,3 L0,6 Z" fill="#b9c2cb" />
+										</marker>
+									</defs>
+									{bands.map((b) => {
+										const band = BANDS.find((x) => x.id === b.id);
+										return (
+											<g key={b.id}>
+												<rect x={4} y={b.y} width={VIEW_W - 8} height={b.height} rx={8} fill={band?.tint ?? "none"} fillOpacity={0.6} stroke="#d4dae0" strokeDasharray="5 4" />
+												<text x={14} y={b.y + 17} fontSize={12} fontWeight={600} fill={band?.hue ?? "#5a6572"}>{b.label}</text>
+											</g>
+										);
+									})}
 									{flowEdges.map((e, i) => {
 										const a = pos.get(e.from); const b = pos.get(e.to);
 										if (!a || !b) return null;
 										const vis = (!focusMode || (visibleSet.has(e.from) && visibleSet.has(e.to))) && (!filter || (nodeOpacity(e.from) > 0.3 && nodeOpacity(e.to) > 0.3));
-										const inSteppath = activeNodeSet.has(e.from) && activeNodeSet.has(e.to);
+										// Flow runs on real diagram edges incident to a current-step node.
+										// (Extracted arrows rarely join two same-step nodes; sequence is
+										// carried by badges/stagger, topology is never invented.)
+										const fromActive = activeNodeSet.has(e.from);
+										const toActive = activeNodeSet.has(e.to);
+										const flows = vis && (fromActive || toActive);
+										const bothActive = fromActive && toActive;
+										const flowOrder = activeOrder.get(e.from) ?? activeOrder.get(e.to) ?? 0;
+										const edgeDelay = flowOrder * 130 + 120;
 										return (
-											<line key={i} x1={a.x + NODE_W / 2} y1={a.y + NODE_H} x2={b.x + NODE_W / 2} y2={b.y}
-												stroke={inSteppath ? "#a85b00" : e.type === "bypass" ? "#8a6d5a" : "#b9c2cb"}
-												strokeWidth={inSteppath ? 2.5 : 1.1}
-												strokeDasharray={e.type === "bypass" ? "5 3" : undefined}
-												opacity={vis ? (inSteppath ? 0.95 : 0.55) : 0.05} />
+											<line key={i} x1={a.x + NODE_W / 2} y1={a.y + NODE_H} x2={b.x + NODE_W / 2} y2={b.y - 1}
+												className={flows ? "edge-line edge-flow" : "edge-line"}
+												style={flows ? { transitionDelay: `${edgeDelay}ms`, animationDelay: `${edgeDelay}ms` } : undefined}
+												markerEnd={flows ? "url(#arrow-active)" : "url(#arrow-idle)"}
+												stroke={flows ? "#a85b00" : e.type === "bypass" ? "#8a6d5a" : "#b9c2cb"}
+												strokeWidth={bothActive ? 2.5 : flows ? 1.8 : 1.1}
+												strokeDasharray={flows ? "6 5" : e.type === "bypass" ? "5 3" : undefined}
+												opacity={vis ? (flows ? 0.95 : 0.55) : 0.05} />
 										);
 									})}
 								</svg>
@@ -458,17 +519,23 @@ export default function StorageStackApp({
 									const isActive = activeNodeSet.has(n.id);
 									const isSelected = selectedId === n.id;
 									const inPath = stepNodeSet.has(n.id);
+									const order = activeOrder.get(n.id);
+									const bandHue = BANDS.find((b) => b.id === p.band)?.hue;
 									return (
 										<button
 											key={n.id}
 											type="button"
-											aria-label={n.label}
+											aria-label={order !== undefined ? `${n.label} — step position ${order + 1}` : n.label}
 											aria-pressed={isSelected}
 											onClick={() => selectNode(n.id)}
-											className="map-node absolute flex items-center justify-center overflow-hidden rounded border bg-panel px-1.5 text-center text-[11px] leading-tight"
+											className={`map-node absolute flex items-center justify-center rounded border bg-panel px-1.5 text-center text-[11px] leading-tight ${isActive ? "node-pulse" : ""}`}
 											style={{
 												left: p.x, top: p.y, width: NODE_W, height: NODE_H,
 												opacity: nodeOpacity(n.id),
+												transitionDelay: order !== undefined ? `${order * 130}ms` : undefined,
+												animationDelay: order !== undefined ? `${order * 130}ms` : undefined,
+												backgroundColor: isActive ? "#FFF7E8" : visitedSet.has(n.id) ? "#F6EDD9" : undefined,
+												boxShadow: bandHue ? `inset 0 3px 0 ${bandHue}` : undefined,
 												borderColor: isActive ? "#a85b00" : isSelected ? "#0b5fff" : inPath ? "#a85b00" : "#d4dae0",
 												borderWidth: isActive || isSelected ? 2 : 1,
 												color: "#17202a",
@@ -476,6 +543,10 @@ export default function StorageStackApp({
 											}}
 										>
 											<span className="line-clamp-2" translate={n.label.startsWith("/") ? "no" : undefined}>{n.label}</span>
+											{order !== undefined && (
+												<span aria-hidden className="tabular absolute -left-2 -top-2 z-10 flex size-[18px] items-center justify-center rounded-full bg-trace text-[10px] font-bold leading-none text-white shadow-sm">{order + 1}</span>
+											)}
+											{n.href && <ExternalLink aria-hidden size={9} strokeWidth={2.5} className="absolute right-1 top-1 text-[#5a6572]" />}
 										</button>
 									);
 								})}
