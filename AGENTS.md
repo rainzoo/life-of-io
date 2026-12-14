@@ -34,8 +34,8 @@ All user-visible copy lives in `content/`. Never hardcode diagram labels, hrefs,
 ## Architecture
 
 - Entry: `src/pages/index.astro` (landing, zero JS) and `src/pages/explore.astro`, which mounts the single React island `src/islands/StorageStackApp.tsx` (`client:load`). The island owns all interactive state: map/list view, journey + step, selected node, filters, search palette, zoom/pan.
-- Schematic layout is derived in the island from frozen occurrence geometry (band assignment + ordering) — layout is design and may change; topology/labels/hrefs are frozen and gate-checked. Focus Mode (journey path lit, rest dimmed) is the default.
-- URL mirrors state: `/explore?journey=<id>&step=<n>&node=stack:<slug>&view=list&filter=<slug>&focus=all`. Invalid node deep links recover with a notice, never a blank screen.
+- Schematic layout is derived in the island from frozen occurrence geometry (band assignment + ordering) — layout is design and may change; topology/labels/hrefs are frozen and gate-checked. The journey view is always in Focus Mode (path lit, rest dimmed; animations live here); the toolbar's "View Full Stack" button switches to a static, un-dimmed, everything-clickable reference view ("Back to Journey" returns).
+- URL mirrors state: `/explore?journey=<id>&step=<n>&node=stack:<slug>&view=list&filter=<slug>` (Full Stack is not deep-linked). Invalid node deep links recover with a notice, never a blank screen.
 - Styling tokens live in `DESIGN.md` + `src/styles.css` (Tailwind 4 `@theme`: paper/panel/ink/trace/focus). Accent (`trace` amber) means active path/selection only; `focus` blue is focus rings only. Motion 150–250ms, transform/opacity only, `prefers-reduced-motion` respected.
 - TS strict (Astro strict config). Knip fails on unused files/exports; `.astro/**` ignored, `@astrojs/check` dependency-ignored in `knip.json`.
 

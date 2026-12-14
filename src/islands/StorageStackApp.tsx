@@ -3,6 +3,7 @@ import {
 	ArrowDown,
 	ArrowUp,
 	ExternalLink,
+	Layers,
 	List,
 	Map as MapIcon,
 	Pause,
@@ -129,7 +130,9 @@ export default function StorageStackApp({
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 	const [playing, setPlaying] = useState(false);
 	const [speed, setSpeed] = useState(1);
-	const [focusMode, setFocusMode] = useState(true);
+	// Journey view (Focus Mode) is the only animated mode. fullStack is a
+	// static, un-dimmed, everything-clickable reference view (toolbar button).
+	const [fullStack, setFullStack] = useState(false);
 	const [view, setView] = useState<"map" | "list">("map");
 	const [filter, setFilter] = useState<string | null>(null);
 	const [query, setQuery] = useState("");
@@ -162,7 +165,7 @@ export default function StorageStackApp({
 	// Nodes from earlier steps stay tinted: the trace you have already travelled.
 	const visitedSet = useMemo(() => new Set(journey.steps.slice(0, stepIdx).flatMap((s) => s.nodeIds)), [journey, stepIdx]);
 	// Real diagram edges joining two components of this journey — the only
-	// arrows Focus Mode shows, and the only ones that ever animate. (Edges to
+	// arrows the journey view shows, and the only ones that ever animate. (Edges to
 	// neighbours outside the journey are context on the nodes, not the path.)
 	const journeyEdgeSet = useMemo(
 		() => new Set(flowEdges.filter((e) => stepNodeSet.has(e.from) && stepNodeSet.has(e.to)).map((e) => `${e.from}\0${e.to}`)),
@@ -185,7 +188,7 @@ export default function StorageStackApp({
 	}, [journey, stepIdx, step, pos]);
 
 	useEffect(() => {
-		if (!playing || view !== "map" || packetPoints.length < 2) return;
+		if (!playing || fullStack || view !== "map" || packetPoints.length < 2) return;
 		if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 		const scaled = packetPoints.slice(1).map((pt, i) => {
 			const a = packetPoints[i];
@@ -215,7 +218,7 @@ export default function StorageStackApp({
 		};
 		raf = requestAnimationFrame(tick);
 		return () => cancelAnimationFrame(raf);
-	}, [playing, view, packetPoints, speed]);
+	}, [playing, fullStack, view, packetPoints, speed]);
 
 	// neighbours of a node via extracted edges
 	const neighbours = useCallback(
@@ -242,7 +245,7 @@ export default function StorageStackApp({
 	const nodeOpacity = (id: string) => {
 		const n = nodeById.get(id);
 		if (filter && !(n?.containers.includes(filter) || n?.slug === filter)) return 0.25;
-		if (!focusMode) return 1;
+		if (fullStack) return 1;
 		if (activeNodeSet.has(id)) return 1;
 		if (stepNodeSet.has(id)) return 0.9;
 		if (visibleSet.has(id)) return 0.55;
@@ -260,7 +263,7 @@ export default function StorageStackApp({
 		[pos, scale],
 	);
 
-	// Deep-link sync (mount only): apply ?journey=&step=&node=&view=&filter=&focus=
+	// Deep-link sync (mount only): apply ?journey=&step=&node=&view=&filter=
 	// after hydration so the first client render matches SSR (no #418 mismatch).
 	const syncedRef = useRef(false);
 	useEffect(() => {
@@ -283,7 +286,6 @@ export default function StorageStackApp({
 			if (p.get("view") === "list") setView("list");
 			const f = p.get("filter");
 			if (f) setFilter(f);
-			if (p.get("focus") === "all") setFocusMode(false);
 		});
 		return () => cancelAnimationFrame(raf);
 	}, [journeys, nodes]);
@@ -295,7 +297,7 @@ export default function StorageStackApp({
 		if (followedKeyRef.current === key) return;
 		const isFirst = followedKeyRef.current === null;
 		followedKeyRef.current = key;
-		if (isFirst || view !== "map") return;
+		if (isFirst || fullStack || view !== "map") return;
 		const raf = requestAnimationFrame(() => {
 			const el = mapRef.current;
 			if (!el) return;
@@ -316,7 +318,7 @@ export default function StorageStackApp({
 			if (!reduced) camTimerRef.current = window.setTimeout(() => setCamAnim(false), 320);
 		});
 		return () => cancelAnimationFrame(raf);
-	}, [journeyId, stepIdx, view, activeNodeSet, pos, pan, scale]);
+	}, [journeyId, stepIdx, fullStack, view, activeNodeSet, pos, pan, scale]);
 
 	// URL mirrors all state
 	useEffect(() => {
@@ -326,9 +328,8 @@ export default function StorageStackApp({
 		if (selectedId) p.set("node", selectedId);
 		if (view !== "map") p.set("view", view);
 		if (filter) p.set("filter", filter);
-		if (!focusMode) p.set("focus", "all");
 		window.history.replaceState({}, "", `${window.location.pathname}?${p.toString()}`);
-	}, [journeyId, stepIdx, selectedId, view, filter, focusMode]);
+	}, [journeyId, stepIdx, selectedId, view, filter]);
 
 	// autoplay (interruptible: any manual nav sets playing false in handlers)
 	useEffect(() => {
@@ -417,10 +418,14 @@ export default function StorageStackApp({
 					{view === "map" ? <List size={16} aria-hidden /> : <MapIcon size={16} aria-hidden />}
 					{view === "map" ? "List view" : "Map view"}
 				</button>
-				<label className="inline-flex min-h-11 cursor-pointer items-center gap-2 px-2 text-sm">
-					<input type="checkbox" checked={focusMode} onChange={(e) => setFocusMode(e.target.checked)} className="size-4 accent-[#a85b00]" />
-					Focus Mode
-				</label>
+				<button
+					type="button"
+					aria-pressed={fullStack}
+					className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-line bg-paper px-3 text-sm hover:border-ink"
+					onClick={() => { setFullStack((v) => !v); setPlaying(false); if (!fullStack) setView("map"); }}
+				>
+					<Layers size={16} aria-hidden /> {fullStack ? "Back to Journey" : "View Full Stack"}
+				</button>
 				{view === "map" && (
 					<span className="ml-auto inline-flex items-center gap-1" aria-label="Zoom controls">
 						<button type="button" aria-label="Zoom out" className="inline-flex size-11 items-center justify-center rounded-md border border-line bg-paper hover:border-ink" onClick={() => setScale((s) => Math.max(0.35, s / 1.25))}><ZoomOut size={16} aria-hidden /></button>
@@ -545,7 +550,7 @@ export default function StorageStackApp({
 							aria-label="Map of the storage stack. Use list view for a table version. Arrow keys step through the journey."
 						>
 							<p className="pointer-events-none absolute left-3 top-2 z-10 rounded bg-panel/85 px-2 py-1 text-xs text-muted" aria-hidden>
-								{journey.label} · step <span className="tabular">{stepIdx + 1}/{journey.steps.length}</span> · Focus Mode {focusMode ? "on" : "off"}
+								{journey.label} · step <span className="tabular">{stepIdx + 1}/{journey.steps.length}</span> · {fullStack ? "Full Stack" : "Focus Mode"}
 							</p>
 							<div
 								className={`absolute left-0 top-0 origin-top-left ${camAnim ? "cam-anim" : ""}`}
@@ -572,10 +577,11 @@ export default function StorageStackApp({
 									{flowEdges.map((e, i) => {
 										const a = pos.get(e.from); const b = pos.get(e.to);
 										if (!a || !b) return null;
-										// Focus Mode shows only arrows on the journey itself — edges to
+										// Journey view shows only arrows on the journey itself — edges to
 										// off-journey neighbours render nothing (no faint ghost web).
+										// Full Stack shows every edge, statically.
 										const isJourneyEdge = journeyEdgeSet.has(`${e.from}\0${e.to}`);
-										if (focusMode && !isJourneyEdge) return null;
+										if (!fullStack && !isJourneyEdge) return null;
 										if (filter && (nodeOpacity(e.from) <= 0.3 || nodeOpacity(e.to) <= 0.3)) return null;
 										// Flow animates only journey edges incident to a current-step node.
 										// (Extracted arrows rarely join two nodes of this journey, so
@@ -583,8 +589,8 @@ export default function StorageStackApp({
 										// badges/stagger, topology is never invented.)
 										const fromActive = activeNodeSet.has(e.from);
 										const toActive = activeNodeSet.has(e.to);
-										const flows = isJourneyEdge && (fromActive || toActive);
-										const bothActive = fromActive && toActive;
+										const flows = !fullStack && isJourneyEdge && (fromActive || toActive);
+										const bothActive = flows && fromActive && toActive;
 										const flowOrder = activeOrder.get(e.from) ?? activeOrder.get(e.to) ?? 0;
 										const edgeDelay = flowOrder * 130 + 120;
 										// Anchor endpoints on the node boundaries facing each other
@@ -610,7 +616,7 @@ export default function StorageStackApp({
 												opacity={flows ? 0.95 : 0.55} />
 										);
 									})}
-									{playing && packet && (
+									{playing && !fullStack && packet && (
 										<g aria-hidden>
 											<circle cx={packet.x} cy={packet.y} r={10} fill="#a85b00" opacity={0.22} />
 											<circle cx={packet.x} cy={packet.y} r={4.5} fill="#a85b00" stroke="#ffffff" strokeWidth={1.5} />
