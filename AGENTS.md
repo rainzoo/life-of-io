@@ -1,6 +1,6 @@
 # AGENTS.md — life_of_io
 
-Static Astro 5 + React 19 island + TypeScript (strict) + Tailwind CSS 4 explainer. Deployed as static `dist/` to Cloudflare Pages (no SPA fallback — real routes). Plan: `docs/storage-stack-diagram-plan.md`. Design contract: `DESIGN.md`. Product truth: `PRODUCT.md`.
+Static Astro 7 + React 19 island + TypeScript (strict) + Tailwind CSS 4 explainer. Deployed as static `dist/` to Cloudflare Pages (no SPA fallback — real routes). Plan: `docs/storage-stack-diagram-plan.md`. Design contract: `DESIGN.md`. Product truth: `PRODUCT.md`.
 
 ## Verify (mirror CI in `.github/workflows/ci.yml`)
 
