@@ -124,9 +124,11 @@ icon set (lucide, labelled or `aria-hidden`) everywhere.
   it snaps. No page-load choreography, no scroll-triggered reveals.
   Step changes reveal nodes in path order (staggered delay; badges carry
   each component's stable position in the whole journey — never a per-step
-  counter — with travelled components keeping theirs), real diagram edges
-  incident to the current step march downward
-  with arrowheads, earlier steps stay tinted as the travelled trace, and
+  counter — with travelled components keeping theirs), only real diagram
+  edges joining journey components ever carry the marching flow (when
+  incident to the current step), and in Focus Mode they are the only arrows
+  drawn at all, anchored on the node boundaries they point into; earlier
+  steps stay tinted as the travelled trace, and
   the camera follows only when the active centre is off-screen. During
   Play a packet travels the step sequence; the final step shows a
   `success` completion state. `trace` remains the sole path accent;

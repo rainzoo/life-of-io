@@ -161,6 +161,13 @@ export default function StorageStackApp({
 	}, [journey]);
 	// Nodes from earlier steps stay tinted: the trace you have already travelled.
 	const visitedSet = useMemo(() => new Set(journey.steps.slice(0, stepIdx).flatMap((s) => s.nodeIds)), [journey, stepIdx]);
+	// Real diagram edges joining two components of this journey — the only
+	// arrows Focus Mode shows, and the only ones that ever animate. (Edges to
+	// neighbours outside the journey are context on the nodes, not the path.)
+	const journeyEdgeSet = useMemo(
+		() => new Set(flowEdges.filter((e) => stepNodeSet.has(e.from) && stepNodeSet.has(e.to)).map((e) => `${e.from}\0${e.to}`)),
+		[flowEdges, stepNodeSet],
+	);
 
 	// Packet route during Play: previous step's last node → this step's nodes in path order.
 	const packetPoints = useMemo(() => {
@@ -546,11 +553,11 @@ export default function StorageStackApp({
 							>
 								<svg width={VIEW_W} height={height} className="absolute inset-0" aria-hidden>
 									<defs>
-										<marker id="arrow-active" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="userSpaceOnUse">
-											<path d="M0,0 L7,3 L0,6 Z" fill="#a85b00" />
+										<marker id="arrow-active" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+											<path d="M0,0 L8,4 L0,8 Z" fill="#a85b00" />
 										</marker>
-										<marker id="arrow-idle" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="userSpaceOnUse">
-											<path d="M0,0 L7,3 L0,6 Z" fill="#b9c2cb" />
+										<marker id="arrow-idle" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+											<path d="M0,0 L8,4 L0,8 Z" fill="#b9c2cb" />
 										</marker>
 									</defs>
 									{bands.map((b) => {
@@ -565,25 +572,42 @@ export default function StorageStackApp({
 									{flowEdges.map((e, i) => {
 										const a = pos.get(e.from); const b = pos.get(e.to);
 										if (!a || !b) return null;
-										const vis = (!focusMode || (visibleSet.has(e.from) && visibleSet.has(e.to))) && (!filter || (nodeOpacity(e.from) > 0.3 && nodeOpacity(e.to) > 0.3));
-										// Flow runs on real diagram edges incident to a current-step node.
-										// (Extracted arrows rarely join two same-step nodes; sequence is
-										// carried by badges/stagger, topology is never invented.)
+										// Focus Mode shows only arrows on the journey itself — edges to
+										// off-journey neighbours render nothing (no faint ghost web).
+										const isJourneyEdge = journeyEdgeSet.has(`${e.from}\0${e.to}`);
+										if (focusMode && !isJourneyEdge) return null;
+										if (filter && (nodeOpacity(e.from) <= 0.3 || nodeOpacity(e.to) <= 0.3)) return null;
+										// Flow animates only journey edges incident to a current-step node.
+										// (Extracted arrows rarely join two nodes of this journey, so
+										// many steps legitimately animate none; sequence is carried by
+										// badges/stagger, topology is never invented.)
 										const fromActive = activeNodeSet.has(e.from);
 										const toActive = activeNodeSet.has(e.to);
-										const flows = vis && (fromActive || toActive);
+										const flows = isJourneyEdge && (fromActive || toActive);
 										const bothActive = fromActive && toActive;
 										const flowOrder = activeOrder.get(e.from) ?? activeOrder.get(e.to) ?? 0;
 										const edgeDelay = flowOrder * 130 + 120;
+										// Anchor endpoints on the node boundaries facing each other
+										// (dominant axis decides the side), so the arrowhead lands
+										// visibly on the edge it points into from any direction —
+										// never forced into the top centre and hidden under the node.
+										const acx = a.x + NODE_W / 2; const acy = a.y + NODE_H / 2;
+										const bcx = b.x + NODE_W / 2; const bcy = b.y + NODE_H / 2;
+										const dx = bcx - acx; const dy = bcy - acy;
+										const vertical = Math.abs(dy) >= Math.abs(dx);
+										const x1 = vertical ? acx : dx > 0 ? a.x + NODE_W : a.x;
+										const y1 = vertical ? (dy > 0 ? a.y + NODE_H : a.y) : acy;
+										const x2 = vertical ? bcx : dx > 0 ? b.x : b.x + NODE_W;
+										const y2 = vertical ? (dy > 0 ? b.y : b.y + NODE_H) : bcy;
 										return (
-											<line key={i} x1={a.x + NODE_W / 2} y1={a.y + NODE_H} x2={b.x + NODE_W / 2} y2={b.y - 1}
+											<line key={i} x1={x1} y1={y1} x2={x2} y2={y2}
 												className={flows ? "edge-line edge-flow" : "edge-line"}
 												style={flows ? { transitionDelay: `${edgeDelay}ms`, animationDelay: `${edgeDelay}ms` } : undefined}
 												markerEnd={flows ? "url(#arrow-active)" : "url(#arrow-idle)"}
 												stroke={flows ? "#a85b00" : e.type === "bypass" ? "#8a6d5a" : "#b9c2cb"}
 												strokeWidth={bothActive ? 2.5 : flows ? 1.8 : 1.1}
 												strokeDasharray={flows ? "6 5" : e.type === "bypass" ? "5 3" : undefined}
-												opacity={vis ? (flows ? 0.95 : 0.55) : 0.05} />
+												opacity={flows ? 0.95 : 0.55} />
 										);
 									})}
 									{playing && packet && (
