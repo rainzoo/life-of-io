@@ -164,6 +164,14 @@ export default function StorageStackApp({
 	}, [journey]);
 	// Nodes from earlier steps stay tinted: the trace you have already travelled.
 	const visitedSet = useMemo(() => new Set(journey.steps.slice(0, stepIdx).flatMap((s) => s.nodeIds)), [journey, stepIdx]);
+	// First step index at which each journey component appears — a journey
+	// arrow appears only once the journey has reached BOTH of its endpoints
+	// (no pointing at Page Cache while the step is still at VFS).
+	const firstStepOf = useMemo(() => {
+		const m = new Map<string, number>();
+		journey.steps.forEach((s, i) => s.nodeIds.forEach((id) => { if (!m.has(id)) m.set(id, i); }));
+		return m;
+	}, [journey]);
 	// Real diagram edges joining two components of this journey — the only
 	// arrows the journey view shows, and the only ones that ever animate. (Edges to
 	// neighbours outside the journey are context on the nodes, not the path.)
@@ -581,7 +589,8 @@ export default function StorageStackApp({
 										// off-journey neighbours render nothing (no faint ghost web).
 										// Full Stack shows every edge, statically.
 										const isJourneyEdge = journeyEdgeSet.has(`${e.from}\0${e.to}`);
-										if (!fullStack && !isJourneyEdge) return null;
+										const revealed = (firstStepOf.get(e.from) ?? Infinity) <= stepIdx && (firstStepOf.get(e.to) ?? Infinity) <= stepIdx;
+										if (!fullStack && !(isJourneyEdge && revealed)) return null;
 										if (filter && (nodeOpacity(e.from) <= 0.3 || nodeOpacity(e.to) <= 0.3)) return null;
 										// Flow animates only journey edges incident to a current-step node.
 										// (Extracted arrows rarely join two nodes of this journey, so
@@ -589,7 +598,7 @@ export default function StorageStackApp({
 										// badges/stagger, topology is never invented.)
 										const fromActive = activeNodeSet.has(e.from);
 										const toActive = activeNodeSet.has(e.to);
-										const flows = !fullStack && isJourneyEdge && (fromActive || toActive);
+										const flows = !fullStack && isJourneyEdge && revealed && (fromActive || toActive);
 										const bothActive = flows && fromActive && toActive;
 										const flowOrder = activeOrder.get(e.from) ?? activeOrder.get(e.to) ?? 0;
 										const edgeDelay = flowOrder * 130 + 120;

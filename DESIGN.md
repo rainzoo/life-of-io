@@ -127,7 +127,8 @@ icon set (lucide, labelled or `aria-hidden`) everywhere.
   counter — with travelled components keeping theirs), only real diagram
   edges joining journey components ever carry the marching flow (when
   incident to the current step), and in Focus Mode they are the only arrows
-  drawn at all, anchored on the node boundaries they point into; earlier
+  drawn at all — appearing only once the journey has reached both of their
+  endpoints — anchored on the node boundaries they point into; earlier
   steps stay tinted as the travelled trace, and
   the camera follows only when the active centre is off-screen. During
   Play a packet travels the step sequence; the final step shows a
