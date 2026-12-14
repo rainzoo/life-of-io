@@ -121,34 +121,23 @@ export default function StorageStackApp({
 	const flowEdges = useMemo(() => edges.filter((e) => !e.derived && e.from !== e.to), [edges]);
 	const { pos, height, bands } = useMemo(() => layout(nodes), [nodes]);
 
-	const initial = useMemo(() => {
-		if (typeof window === "undefined") return {};
-		const p = new URLSearchParams(window.location.search);
-		return Object.fromEntries(p.entries());
-	}, []);
-	const [journeyId, setJourneyId] = useState(initial.journey && journeys.some((j) => j.id === initial.journey) ? initial.journey : "write");
+	// Initial state matches the SSR render exactly (no window reads during
+	// hydration); deep-link params are applied by the mount sync effect below.
+	const [journeyId, setJourneyId] = useState("write");
 	const journey = journeys.find((j) => j.id === journeyId) ?? journeys[0];
-	const [stepIdx, setStepIdx] = useState(() => {
-		const n = journeys.find((j) => j.id === (initial.journey || "write")) ?? journeys[0];
-		const s = Number(initial.step ?? 0);
-		return Number.isInteger(s) && s >= 0 && s < n.steps.length ? s : 0;
-	});
-	const [selectedId, setSelectedId] = useState<string | null>(initial.node && nodeById.has(initial.node) ? initial.node : null);
+	const [stepIdx, setStepIdx] = useState(0);
+	const [selectedId, setSelectedId] = useState<string | null>(null);
 	const [playing, setPlaying] = useState(false);
 	const [speed, setSpeed] = useState(1);
-	const [focusMode, setFocusMode] = useState(initial.focus !== "all");
-	const [view, setView] = useState<"map" | "list">(initial.view === "list" ? "list" : "map");
-	const [filter, setFilter] = useState<string | null>(initial.filter || null);
+	const [focusMode, setFocusMode] = useState(true);
+	const [view, setView] = useState<"map" | "list">("map");
+	const [filter, setFilter] = useState<string | null>(null);
 	const [query, setQuery] = useState("");
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	const [paletteIdx, setPaletteIdx] = useState(0);
 	const [scale, setScale] = useState(1);
 	const [pan, setPan] = useState({ x: 0, y: 0 });
-	const [notices] = useState<string[]>(() =>
-		initial.node && !nodeById.has(initial.node)
-			? [`No diagram node “${initial.node}”. Showing the ${journeyId} journey instead — try Search (⌘K).`]
-			: [],
-	);
+	const [notices, setNotices] = useState<string[]>([]);
 	const dragRef = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
 	const searchRef = useRef<HTMLInputElement>(null);
 	const mapRef = useRef<HTMLDivElement>(null);
@@ -206,6 +195,34 @@ export default function StorageStackApp({
 		},
 		[pos, scale],
 	);
+
+	// Deep-link sync (mount only): apply ?journey=&step=&node=&view=&filter=&focus=
+	// after hydration so the first client render matches SSR (no #418 mismatch).
+	const syncedRef = useRef(false);
+	useEffect(() => {
+		if (syncedRef.current) return;
+		syncedRef.current = true;
+		// Capture synchronously: the URL-mirror effect below rewrites the
+		// query from (default) state later in this same commit.
+		const p = new URLSearchParams(window.location.search);
+		const raf = requestAnimationFrame(() => {
+			const jid = p.get("journey");
+			const target = journeys.find((j) => j.id === jid) ?? journeys[0];
+			if (jid && target && target.id === jid) setJourneyId(jid);
+			const s = Number(p.get("step") ?? 0);
+			if (Number.isInteger(s) && s >= 0 && s < target.steps.length) setStepIdx(s);
+			const node = p.get("node");
+			if (node) {
+				if (nodes.some((n) => n.id === node)) setSelectedId(node);
+				else setNotices([`No diagram node “${node}”. Showing the ${target.id} journey instead — try Search (⌘K).`]);
+			}
+			if (p.get("view") === "list") setView("list");
+			const f = p.get("filter");
+			if (f) setFilter(f);
+			if (p.get("focus") === "all") setFocusMode(false);
+		});
+		return () => cancelAnimationFrame(raf);
+	}, [journeys, nodes]);
 
 	// Camera follow: on step/journey change, pan so the active nodes are in view
 	// (only when their centre is off-screen — never fight a deliberate pan).
