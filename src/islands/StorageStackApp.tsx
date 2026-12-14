@@ -142,6 +142,7 @@ export default function StorageStackApp({
 	const searchRef = useRef<HTMLInputElement>(null);
 	const mapRef = useRef<HTMLDivElement>(null);
 	const [camAnim, setCamAnim] = useState(false);
+	const [packet, setPacket] = useState<{ x: number; y: number } | null>(null);
 	const camTimerRef = useRef<number | null>(null);
 	const followedKeyRef = useRef<string | null>(null);
 
@@ -152,6 +153,54 @@ export default function StorageStackApp({
 	const activeOrder = useMemo(() => new Map((step?.nodeIds ?? []).map((id, i) => [id, i])), [step]);
 	// Nodes from earlier steps stay tinted: the trace you have already travelled.
 	const visitedSet = useMemo(() => new Set(journey.steps.slice(0, stepIdx).flatMap((s) => s.nodeIds)), [journey, stepIdx]);
+
+	// Packet route during Play: previous step's last node → this step's nodes in path order.
+	const packetPoints = useMemo(() => {
+		const ids = [stepIdx > 0 ? journey.steps[stepIdx - 1]?.nodeIds.at(-1) : undefined, ...(step?.nodeIds ?? [])];
+		const pts: { x: number; y: number }[] = [];
+		for (const id of ids) {
+			if (!id) continue;
+			const p = pos.get(id);
+			if (!p) continue;
+			const pt = { x: p.x + NODE_W / 2, y: p.y + NODE_H / 2 };
+			const last = pts[pts.length - 1];
+			if (!last || last.x !== pt.x || last.y !== pt.y) pts.push(pt);
+		}
+		return pts;
+	}, [journey, stepIdx, step, pos]);
+
+	useEffect(() => {
+		if (!playing || view !== "map" || packetPoints.length < 2) return;
+		if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+		const scaled = packetPoints.slice(1).map((pt, i) => {
+			const a = packetPoints[i];
+			const d = Math.hypot(pt.x - a.x, pt.y - a.y);
+			return Math.min(900, Math.max(350, d * 1.4)) / speed;
+		});
+		const total = scaled.reduce((a, b) => a + b, 0);
+		let raf = 0;
+		const t0 = performance.now();
+		const tick = (t: number) => {
+			let elapsed = t - t0;
+			if (elapsed >= total) {
+				const last = packetPoints[packetPoints.length - 1];
+				setPacket({ x: last.x, y: last.y });
+				return;
+			}
+			let i = 0;
+			while (i < scaled.length && elapsed > scaled[i]) {
+				elapsed -= scaled[i];
+				i++;
+			}
+			const a = packetPoints[i];
+			const b = packetPoints[i + 1];
+			const local = Math.min(1, elapsed / scaled[i]);
+			setPacket({ x: a.x + (b.x - a.x) * local, y: a.y + (b.y - a.y) * local });
+			raf = requestAnimationFrame(tick);
+		};
+		raf = requestAnimationFrame(tick);
+		return () => cancelAnimationFrame(raf);
+	}, [playing, view, packetPoints, speed]);
 
 	// neighbours of a node via extracted edges
 	const neighbours = useCallback(
@@ -529,6 +578,12 @@ export default function StorageStackApp({
 												opacity={vis ? (flows ? 0.95 : 0.55) : 0.05} />
 										);
 									})}
+									{playing && packet && (
+										<g aria-hidden>
+											<circle cx={packet.x} cy={packet.y} r={10} fill="#a85b00" opacity={0.22} />
+											<circle cx={packet.x} cy={packet.y} r={4.5} fill="#a85b00" stroke="#ffffff" strokeWidth={1.5} />
+										</g>
+									)}
 								</svg>
 								{nodes.map((n) => {
 									const p = pos.get(n.id);
@@ -578,9 +633,16 @@ export default function StorageStackApp({
 					className="shrink-0 overflow-y-auto border-t border-line bg-panel p-4 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-16 max-lg:z-20 max-lg:max-h-[42vh] max-lg:shadow-lg lg:w-[360px] lg:border-l lg:border-t-0"
 				>
 					<p className="text-xs uppercase tracking-wide text-muted">Step <span className="tabular">{stepIdx + 1} of {journey.steps.length}</span> · {journey.label}</p>
-					<h2 className="mt-1 text-lg font-semibold leading-snug" style={{ textWrap: "balance" }}>{step?.title}</h2>
-					{step?.extension && <p className="mt-1 inline-block rounded bg-panel-alt px-1.5 py-0.5 text-xs font-medium text-trace">EXTENSION — below the diagram’s bottom edge</p>}
-					<p className="mt-2 text-sm leading-relaxed">{step?.text}</p>
+					<div key={`${journeyId}:${stepIdx}`} className="step-enter">
+						<h2 className="mt-1 text-lg font-semibold leading-snug" style={{ textWrap: "balance" }}>{step?.title}</h2>
+						{step?.extension && <p className="mt-1 inline-block rounded bg-panel-alt px-1.5 py-0.5 text-xs font-medium text-trace">EXTENSION — below the diagram’s bottom edge</p>}
+						<p className="mt-2 text-sm leading-relaxed">{step?.text}</p>
+					</div>
+					{stepIdx === journey.steps.length - 1 && (
+						<p className="step-enter mt-3 rounded-md bg-[#E6F2EC] p-2.5 text-sm font-medium text-[#177245]">
+							Journey complete — {journey.steps.length} steps, {stepNodeSet.size} components traced. Scrub back, or pick another command.
+						</p>
+					)}
 
 					<hr className="my-4 border-line" />
 					{selected ? (

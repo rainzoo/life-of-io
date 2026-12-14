@@ -76,6 +76,22 @@ body {
 	animation: edge-march 700ms linear infinite;
 }
 
+/* Inspector step change: title + text settle in together. */
+@keyframes step-enter {
+	from {
+		opacity: 0;
+		transform: translateY(4px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+.step-enter {
+	animation: step-enter 180ms ease;
+}
+
 /* Programmatic camera pan (step follow); removed while dragging. */
 .cam-anim {
 	transition: transform 300ms ease;
@@ -91,7 +107,8 @@ body {
 	}
 
 	.node-pulse,
-	.edge-flow {
+	.edge-flow,
+	.step-enter {
 		animation: none;
 	}
 

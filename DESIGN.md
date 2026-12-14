@@ -123,8 +123,10 @@ icon set (lucide, labelled or `aria-hidden`) everywhere.
   Step changes reveal nodes in path order (staggered delay, numbered
   badges), real diagram edges incident to the current step march downward
   with arrowheads, earlier steps stay tinted as the travelled trace, and
-  the camera follows only when the active centre is off-screen. `trace`
-  remains the sole path accent; band tints encode layer only.
+  the camera follows only when the active centre is off-screen. During
+  Play a packet travels the step sequence; the final step shows a
+  `success` completion state. `trace` remains the sole path accent;
+  band tints encode layer only.
 
 ## Copy rules (authored text only)
 
