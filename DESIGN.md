@@ -122,8 +122,10 @@ icon set (lucide, labelled or `aria-hidden`) everywhere.
   lists (never `transition: all`), `transform-origin` set per element.
   Journey token travels real edge paths; under `prefers-reduced-motion`
   it snaps. No page-load choreography, no scroll-triggered reveals.
-  Step changes reveal nodes in path order (staggered delay, numbered
-  badges), real diagram edges incident to the current step march downward
+  Step changes reveal nodes in path order (staggered delay; badges carry
+  each component's stable position in the whole journey — never a per-step
+  counter — with travelled components keeping theirs), real diagram edges
+  incident to the current step march downward
   with arrowheads, earlier steps stay tinted as the travelled trace, and
   the camera follows only when the active centre is off-screen. During
   Play a packet travels the step sequence; the final step shows a

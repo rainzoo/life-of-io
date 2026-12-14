@@ -149,8 +149,16 @@ export default function StorageStackApp({
 	const step = journey.steps[stepIdx];
 	const stepNodeSet = useMemo(() => new Set(journey.steps.flatMap((s) => s.nodeIds)), [journey]);
 	const activeNodeSet = useMemo(() => new Set(step?.nodeIds ?? []), [step]);
-	// Order of nodes within the current step (path order in journey data) drives the staggered reveal + badges.
+	// Order of nodes within the current step (path order in journey data) drives the staggered reveal.
 	const activeOrder = useMemo(() => new Map((step?.nodeIds ?? []).map((id, i) => [id, i])), [step]);
+	// Stable position in the whole journey (first appearance across steps).
+	// Badges show this number — never a per-step counter that resets to 1 —
+	// so a component keeps the same number whenever it appears in the journey.
+	const journeyOrder = useMemo(() => {
+		const m = new Map<string, number>();
+		for (const s of journey.steps) for (const id of s.nodeIds) if (!m.has(id)) m.set(id, m.size);
+		return m;
+	}, [journey]);
 	// Nodes from earlier steps stay tinted: the trace you have already travelled.
 	const visitedSet = useMemo(() => new Set(journey.steps.slice(0, stepIdx).flatMap((s) => s.nodeIds)), [journey, stepIdx]);
 
@@ -592,12 +600,14 @@ export default function StorageStackApp({
 									const isSelected = selectedId === n.id;
 									const inPath = stepNodeSet.has(n.id);
 									const order = activeOrder.get(n.id);
+									const journeyIdx = journeyOrder.get(n.id);
+									const showBadge = journeyIdx !== undefined && (isActive || visitedSet.has(n.id));
 									const bandHue = BANDS.find((b) => b.id === p.band)?.hue;
 									return (
 										<button
 											key={n.id}
 											type="button"
-											aria-label={order !== undefined ? `${n.label} — step position ${order + 1}` : n.label}
+											aria-label={showBadge && journeyIdx !== undefined ? `${n.label} — ${journeyIdx + 1} of ${journeyOrder.size} in this journey` : n.label}
 											aria-pressed={isSelected}
 											onClick={() => selectNode(n.id)}
 											className={`map-node absolute flex items-center justify-center rounded border bg-panel px-1.5 text-center text-[11px] leading-tight ${isActive ? "node-pulse" : ""}`}
@@ -615,8 +625,8 @@ export default function StorageStackApp({
 											}}
 										>
 											<span className="line-clamp-2" translate={n.label.startsWith("/") ? "no" : undefined}>{n.label}</span>
-											{order !== undefined && (
-												<span aria-hidden className="tabular absolute -left-2 -top-2 z-10 flex size-[18px] items-center justify-center rounded-full bg-trace text-[10px] font-bold leading-none text-white shadow-sm">{order + 1}</span>
+											{showBadge && journeyIdx !== undefined && (
+												<span aria-hidden className={`tabular absolute -left-2 -top-2 z-10 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none shadow-sm ${isActive ? "bg-trace text-white" : "border border-[#cbb27a] bg-[#f6edd9] text-[#7a4d00]"}`}>{journeyIdx + 1}</span>
 											)}
 											{n.href && <ExternalLink aria-hidden size={9} strokeWidth={2.5} className="absolute right-1 top-1 text-[#5a6572]" />}
 										</button>
