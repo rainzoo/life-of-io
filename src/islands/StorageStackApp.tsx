@@ -588,17 +588,22 @@ export default function StorageStackApp({
 										// Journey view shows only arrows on the journey itself — edges to
 										// off-journey neighbours render nothing (no faint ghost web).
 										// Full Stack shows every edge, statically.
+										const fromActive = activeNodeSet.has(e.from);
+										const toActive = activeNodeSet.has(e.to);
 										const isJourneyEdge = journeyEdgeSet.has(`${e.from}\0${e.to}`);
 										const revealed = (firstStepOf.get(e.from) ?? Infinity) <= stepIdx && (firstStepOf.get(e.to) ?? Infinity) <= stepIdx;
 										if (!fullStack && !(isJourneyEdge && revealed)) return null;
+										// An arrow into an already-visited current-step target would
+										// point against steps like read copy-out (Page cache ->
+										// process) — suppress it in the journey view.
+										if (!fullStack && toActive && firstStepOf.get(e.to) !== stepIdx) return null;
 										if (filter && (nodeOpacity(e.from) <= 0.3 || nodeOpacity(e.to) <= 0.3)) return null;
-										// Flow animates only journey edges incident to a current-step node.
+										// Flow animates only when the journey arrives at the edge's
+										// target this step (target first reached now).
 										// (Extracted arrows rarely join two nodes of this journey, so
 										// many steps legitimately animate none; sequence is carried by
 										// badges/stagger, topology is never invented.)
-										const fromActive = activeNodeSet.has(e.from);
-										const toActive = activeNodeSet.has(e.to);
-										const flows = !fullStack && isJourneyEdge && revealed && (fromActive || toActive);
+										const flows = !fullStack && isJourneyEdge && revealed && toActive && firstStepOf.get(e.to) === stepIdx;
 										const bothActive = flows && fromActive && toActive;
 										const flowOrder = activeOrder.get(e.from) ?? activeOrder.get(e.to) ?? 0;
 										const edgeDelay = flowOrder * 130 + 120;

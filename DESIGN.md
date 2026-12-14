@@ -125,8 +125,8 @@ icon set (lucide, labelled or `aria-hidden`) everywhere.
   Step changes reveal nodes in path order (staggered delay; badges carry
   each component's stable position in the whole journey — never a per-step
   counter — with travelled components keeping theirs), only real diagram
-  edges joining journey components ever carry the marching flow (when
-  incident to the current step), and in Focus Mode they are the only arrows
+  edges joining journey components ever carry the marching flow (only as
+  the journey arrives at that edge's target), and in Focus Mode they are the only arrows
   drawn at all — appearing only once the journey has reached both of their
   endpoints — anchored on the node boundaries they point into; earlier
   steps stay tinted as the travelled trace, and
