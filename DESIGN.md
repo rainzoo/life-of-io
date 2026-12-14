@@ -20,7 +20,7 @@ half-shipped theme states).
 - **STORY:** I type `echo "Hello" > file.txt`; the write journey lights its
   path from shell to PCIe NVMe; each step's node evidence sits beside the
   step; I can leave, share the URL, and resume mid-path.
-- **FIRST VIEWPORT:** The map, already in journey focus mode (write path
+- **FIRST VIEWPORT:** The map, already in Focus Mode (write path
   lit, rest dimmed), inspector showing step 1 + its node. Primary action
   (▶ step / scrub) is at the bottom edge, thumb- and keyboard-reachable.
 - **FORM:** Schematic redraw (screen-first re-layout of the frozen graph),
@@ -104,10 +104,12 @@ icon set (lucide, labelled or `aria-hidden`) everywhere.
   `aria-live=polite` announces "Step 4 of 20: Allocate inode" on change.
   Autoplay >5s ⇒ pause control always visible; interruptible — any manual
   scrub/seek stops playback immediately.
-- **Inspector:** tier badge (`IN-DIAGRAM` | `LINKED-DOC` | `EXTENSION`),
-  snippet blockquote with source link (link-only state when no snippet —
-  never fake text), ↑above/↓below neighbour buttons (focus moves to that
-  node), "Open upstream doc" as a real `<a>` (Cmd/Ctrl-click works).
+- **Inspector:** plain-language provenance badge (e.g. "Preview from linked
+  documentation", "Beyond the diagram · extra detail"), snippet blockquote
+  with source link (when no preview exists, the panel says so and points to
+  the documentation link below — never fake text), ↑above/↓below neighbour
+  buttons (focus moves to that component), "Read the full documentation" as
+  a real `<a>` (Cmd/Ctrl-click works).
 - **Search:** command palette (`⌘K`), autocomplete over labels + `/dev/*` +
   aliases; empty state teaches ("Try `/dev/nvme`, `blk_mq`, `dm-crypt`…")
   with recovery, never bare "No results".
@@ -131,7 +133,7 @@ icon set (lucide, labelled or `aria-hidden`) everywhere.
 ## Copy rules (authored text only)
 
 Active voice, sentence case, numerals for counts ("Step 4 of 20"), specific
-labels ("Open upstream documentation" not "Learn more"). Curly quotes,
+labels ("Read the full documentation" not "Learn more"). Curly quotes,
 `…` (never `...`), non-breaking spaces in `⌘ K`. Technical identifiers get
 `translate="no"`. Upstream snippets and frozen labels are exempt — verbatim
 is the point (Vale scope, plan §10).
@@ -144,7 +146,7 @@ is the point (Vale scope, plan §10).
 | 2 | Visual noise floor: poster gives every node equal weight | Schematic redraw; path+neighbours full weight, rest dimmed; one accent | Phase 1 screenshot check |
 | 3 | Memory bridge: step text vs node evidence in separate places | Single inspector: step text above its node's evidence | Phase 2 exit |
 | 4 | Hidden navigation after zoom/pan | Breadcrumb (source/portal/node) always visible; minimap; reset-view button | Phase 1 exit |
-| 5 | Jargon barrier | Mono identifiers defined by their LINKED-DOC snippet in-pane; first-use expansions in EXTENSION narration (Vale) | Vale + Phase 0 freeze |
+| 5 | Jargon barrier | Mono identifiers defined by their linked-documentation snippet in-pane; first-use expansions in beyond-the-diagram narration (Vale) | Vale + Phase 0 freeze |
 | 6 | Embed-SVG plan: unresponsive, inaccessible, unextensible | Superseded (§12): redrawn DOM schematic, graph-equality verification | `content:check` graph diff |
 | 7 | Gesture-only zoom (pinch) | Buttons + keyboard zoom alternatives; pan via drag AND List view | Web-guidelines gate, Phase 3 |
 | 8 | Deep-link state incomplete | URL mirrors source/node/journey/step/filters; invalid values recover gracefully | Phase 2/3 exit |

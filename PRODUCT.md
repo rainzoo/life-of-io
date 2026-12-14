@@ -54,9 +54,9 @@ not asserted by prose.
 - Source of truth: `Linux-storage-stack-diagram v6.18` (2026-01-22,
   CC-BY-SA 4.0). Topology/labels/categories/links are frozen at Phase 0 and
   hash-verified in CI; the screen layout is design, not content.
-- Three provenance tiers, always labelled: `IN-DIAGRAM`, `LINKED-DOC`
-  (verbatim snippet, hashed, cited), `EXTENSION` (below-diagram narration,
-  e.g. FTL/NAND — flagged, editable only in `content/`).
+- Provenance is always labelled in plain language: shown in the diagram,
+  linked documentation (verbatim snippet, hashed, cited), or extra detail
+  beyond the diagram (e.g. FTL/NAND — editable only in `content/`).
 - No runtime fetching: snippets are fetched at build time and committed.
 - No hardcoded user-visible copy in components; content lives in `content/`.
 - Technical mechanism only in authored narration: no audience framing

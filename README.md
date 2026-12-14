@@ -2,12 +2,12 @@
 
 Follow a shell command through the Linux storage stack (kernel 6.18): five
 journeys traced over the real topology from the Linux Storage Stack Diagram
-v6.18, with every component linked to its upstream documentation.
+v6.18, with links to each component’s documentation.
 
 - Landing: `/` — pick a command (`echo "Hello" > file.txt`, `cat`, `touch`,
   `grep`, `dd iflag=direct`)
 - Explorer: `/explore?journey=write&step=0&node=stack:ext4` — schematic map
-  in journey focus mode, inspector with verbatim doc snippets, search
+  in Focus Mode, inspector with verbatim doc snippets, search
   (`⌘K`), filters, list view, keyboard stepping (←/→, Space)
 
 ## Develop

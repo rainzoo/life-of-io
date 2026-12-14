@@ -13,7 +13,7 @@ const journeys = journeysDoc.journeys;
 		<title>Life of I/O — Linux Storage Stack, traced</title>
 		<meta
 			name="description"
-			content="Follow a shell command through the Linux storage stack (kernel 6.18): five journeys traced over the real topology, every node linked to its upstream documentation."
+			content="Follow a shell command through the Linux storage stack (kernel 6.18): five journeys traced over the real topology, with links to each component’s documentation."
 		/>
 	</head>
 	<body>
@@ -25,7 +25,7 @@ const journeys = journeysDoc.journeys;
 			<p class="mt-4 text-base leading-relaxed text-ink/85">
 				One byte travels from <span class="font-mono" translate="no">echo "Hello" &gt; file.txt</span> through the
 				VFS, the page cache, the block layer, and the NVMe queues — or it doesn’t, on a {" "}<span class="font-mono" translate="no">cat</span> cache hit. Pick a command and trace its path over
-				the real storage-stack topology; every component opens its own upstream documentation.
+				the real storage-stack topology; select any component to read its documentation.
 			</p>
 
 			<ul class="mt-8 grid gap-3 sm:grid-cols-2">

@@ -263,7 +263,7 @@ export default function StorageStackApp({
 			const node = p.get("node");
 			if (node) {
 				if (nodes.some((n) => n.id === node)) setSelectedId(node);
-				else setNotices([`No diagram node “${node}”. Showing the ${target.id} journey instead — try Search (⌘K).`]);
+				else setNotices([`“${node}” isn’t a component in this diagram. Showing the ${target.label} journey instead — press ⌘K to search for a component.`]);
 			}
 			if (p.get("view") === "list") setView("list");
 			const f = p.get("filter");
@@ -395,7 +395,7 @@ export default function StorageStackApp({
 					className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-line bg-paper px-3 text-sm hover:border-ink"
 					onClick={() => { setPaletteOpen(true); setTimeout(() => searchRef.current?.focus(), 30); }}
 				>
-					<Search size={16} aria-hidden /> Search nodes
+					<Search size={16} aria-hidden /> Search components
 					<kbd className="rounded border border-line bg-panel px-1 font-mono text-xs">⌘K</kbd>
 				</button>
 				<button type="button" aria-pressed={view === "list"} className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-line bg-paper px-3 text-sm hover:border-ink" onClick={() => setView(view === "map" ? "list" : "map")}>
@@ -404,7 +404,7 @@ export default function StorageStackApp({
 				</button>
 				<label className="inline-flex min-h-11 cursor-pointer items-center gap-2 px-2 text-sm">
 					<input type="checkbox" checked={focusMode} onChange={(e) => setFocusMode(e.target.checked)} className="size-4 accent-[#a85b00]" />
-					Journey focus mode
+					Focus Mode
 				</label>
 				{view === "map" && (
 					<span className="ml-auto inline-flex items-center gap-1" aria-label="Zoom controls">
@@ -424,15 +424,15 @@ export default function StorageStackApp({
 							ref={searchRef}
 							value={query}
 							onChange={(e) => { setQuery(e.target.value); setPaletteIdx(0); }}
-							placeholder="Search labels, /dev/* paths, ids… (e.g. /dev/mm)"
-							aria-label="Search diagram nodes"
+							placeholder="Search components — try “page cache”, “blk_mq”, or “/dev/nvme”"
+							aria-label="Search components"
 							className="min-h-11 w-full rounded-md border border-line bg-paper px-3 text-sm"
 						/>
 						<button type="button" aria-label="Close search" className="inline-flex size-11 items-center justify-center rounded-md hover:bg-panel-alt" onClick={() => setPaletteOpen(false)}><X size={16} aria-hidden /></button>
 					</div>
 					{query.trim() && (
 						searchResults.length ? (
-							<ul className="mt-1 max-h-64 overflow-auto" role="listbox" aria-label="Node search results">
+							<ul className="mt-1 max-h-64 overflow-auto" role="listbox" aria-label="Component search results">
 								{searchResults.map((n, i) => (
 									<li key={n.id}>
 										<button
@@ -444,13 +444,13 @@ export default function StorageStackApp({
 											onClick={() => { selectNode(n.id, true); setPaletteOpen(false); setQuery(""); }}
 										>
 											<span className="truncate">{n.label}</span>
-											<span className="shrink-0 font-mono text-xs text-muted">{n.id}</span>
+											<span className="max-w-44 shrink-0 truncate text-xs text-muted">{BANDS.find((b) => b.id === pos.get(n.id)?.band)?.label}</span>
 										</button>
 									</li>
 								))}
 							</ul>
 						) : (
-							<p className="px-3 py-2 text-sm text-muted">No nodes match “{query}”. Try <span className="font-mono">/dev/nvme</span>, <span className="font-mono">blk_mq</span>, or <span className="font-mono">dm-crypt</span>.</p>
+							<p className="px-3 py-2 text-sm text-muted">No components match “{query}”. Try <span className="font-mono">/dev/nvme</span>, <span className="font-mono">blk_mq</span>, or <span className="font-mono">dm-crypt</span>.</p>
 						)
 					)}
 				</div>
@@ -483,11 +483,11 @@ export default function StorageStackApp({
 					<p className="mt-3 hidden text-sm text-muted lg:block">{journey.blurb}</p>
 					{journey.pathDiffWith && (
 						<p className="mt-2 hidden rounded-md bg-panel p-2 text-xs text-muted lg:block">
-							Path diff: compare against the <button type="button" className="font-medium text-ink underline" onClick={() => { const j2 = journeys.find((x) => x.id === journey.pathDiffWith); if (j2) { setJourneyId(j2.id); setStepIdx(0); } }}>{journey.pathDiffWith}</button> journey (page-cache routing differs).
+							Compare routes: open the <button type="button" className="font-medium text-ink underline" onClick={() => { const j2 = journeys.find((x) => x.id === journey.pathDiffWith); if (j2) { setJourneyId(j2.id); setStepIdx(0); } }}>{journeys.find((x) => x.id === journey.pathDiffWith)?.label ?? journey.pathDiffWith}</button> journey instead — its page-cache routing differs.
 						</p>
 					)}
 					<div className="mt-4 hidden lg:block">
-						<h3 className="text-sm font-semibold">Filter by container</h3>
+						<h3 className="text-sm font-semibold">Filter by diagram group</h3>
 						<div className="mt-2 flex flex-wrap gap-1.5">
 							{containerFilters.slice(0, 14).map((c) => (
 								<button key={c} type="button" aria-pressed={filter === c} onClick={() => setFilter(filter === c ? null : c)} className={`min-h-8 rounded-full border px-2.5 text-xs ${filter === c ? "border-trace bg-panel font-semibold text-trace" : "border-line bg-panel hover:border-ink"}`}>
@@ -500,18 +500,18 @@ export default function StorageStackApp({
 				</nav>
 
 				{/* Map / list */}
-				<div className="min-h-0 min-w-0 flex-1 overflow-hidden bg-paper" aria-label="Storage stack schematic map">
+				<div className="min-h-0 min-w-0 flex-1 overflow-hidden bg-paper" aria-label="Storage stack map">
 					{view === "list" ? (
 						<div className="h-full overflow-auto p-3">
 							<table className="w-full text-left text-sm">
-								<thead><tr className="border-b border-line text-muted"><th className="py-2 pr-3 font-medium">Node</th><th className="py-2 pr-3 font-medium">Id</th><th className="py-2 pr-3 font-medium">Containers</th><th className="py-2 font-medium">Upstream doc</th></tr></thead>
+								<thead><tr className="border-b border-line text-muted"><th className="py-2 pr-3 font-medium">Component</th><th className="py-2 pr-3 font-medium">Area</th><th className="py-2 pr-3 font-medium">Part of</th><th className="py-2 font-medium">Documentation</th></tr></thead>
 								<tbody>
 									{nodes.map((n) => (
 										<tr key={n.id} className={`border-b border-line/60 ${selectedId === n.id ? "bg-panel-alt" : ""}`}>
 											<td className="py-1.5 pr-3"><button type="button" className="min-h-11 font-medium underline-offset-2 hover:underline" onClick={() => selectNode(n.id)}>{n.label}</button></td>
-											<td className="py-1.5 pr-3 font-mono text-xs" translate="no">{n.id}</td>
-											<td className="py-1.5 pr-3 text-muted">{n.containers.join(", ")}</td>
-											<td className="py-1.5">{n.href ? <a className="underline" href={n.href} target="_blank" rel="noreferrer">Open upstream documentation</a> : <span className="text-muted">—</span>}</td>
+											<td className="py-1.5 pr-3 text-muted">{BANDS.find((b) => b.id === pos.get(n.id)?.band)?.label}</td>
+											<td className="py-1.5 pr-3 text-muted">{n.containers.length ? n.containers.map((c) => nodeById.get(`stack:${c}`)?.label ?? c).join(" · ") : <span className="text-muted">None</span>}</td>
+											<td className="py-1.5">{n.href ? <a className="underline" href={n.href} target="_blank" rel="noreferrer">View documentation</a> : <span className="text-muted">No link</span>}</td>
 										</tr>
 									))}
 								</tbody>
@@ -527,10 +527,10 @@ export default function StorageStackApp({
 							onPointerUp={() => { dragRef.current = null; }}
 							onPointerLeave={() => { dragRef.current = null; }}
 							role="application"
-							aria-label="Schematic map. Use list view for a tabular equivalent. Arrow keys step through the journey."
+							aria-label="Map of the storage stack. Use list view for a table version. Arrow keys step through the journey."
 						>
 							<p className="pointer-events-none absolute left-3 top-2 z-10 rounded bg-panel/85 px-2 py-1 text-xs text-muted" aria-hidden>
-								{journey.label} · step <span className="tabular">{stepIdx + 1}/{journey.steps.length}</span> · focus {focusMode ? "on" : "off"}
+								{journey.label} · step <span className="tabular">{stepIdx + 1}/{journey.steps.length}</span> · Focus Mode {focusMode ? "on" : "off"}
 							</p>
 							<div
 								className={`absolute left-0 top-0 origin-top-left ${camAnim ? "cam-anim" : ""}`}
@@ -629,76 +629,75 @@ export default function StorageStackApp({
 
 				{/* Inspector */}
 				<aside
-					aria-label="Node and step details"
+					aria-label="Component and step details"
 					className="shrink-0 overflow-y-auto border-t border-line bg-panel p-4 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-16 max-lg:z-20 max-lg:max-h-[42vh] max-lg:shadow-lg lg:w-[360px] lg:border-l lg:border-t-0"
 				>
 					<p className="text-xs uppercase tracking-wide text-muted">Step <span className="tabular">{stepIdx + 1} of {journey.steps.length}</span> · {journey.label}</p>
 					<div key={`${journeyId}:${stepIdx}`} className="step-enter">
 						<h2 className="mt-1 text-lg font-semibold leading-snug" style={{ textWrap: "balance" }}>{step?.title}</h2>
-						{step?.extension && <p className="mt-1 inline-block rounded bg-panel-alt px-1.5 py-0.5 text-xs font-medium text-trace">EXTENSION — below the diagram’s bottom edge</p>}
+						{step?.extension && <p className="mt-1 inline-block rounded bg-panel-alt px-1.5 py-0.5 text-xs font-medium text-trace">Beyond the diagram · extra detail</p>}
 						<p className="mt-2 text-sm leading-relaxed">{step?.text}</p>
 					</div>
 					{stepIdx === journey.steps.length - 1 && (
 						<p className="step-enter mt-3 rounded-md bg-[#E6F2EC] p-2.5 text-sm font-medium text-[#177245]">
-							Journey complete — {journey.steps.length} steps, {stepNodeSet.size} components traced. Scrub back, or pick another command.
+							Journey complete — {journey.steps.length} steps, {stepNodeSet.size} components traced. Step back through the journey, or pick another command.
 						</p>
 					)}
 
 					<hr className="my-4 border-line" />
 					{selected ? (
 						<div>
-							<p className="text-xs uppercase tracking-wide text-muted">Selected node</p>
+							<p className="text-xs uppercase tracking-wide text-muted">Selected component</p>
 							<h3 className="mt-1 text-base font-semibold">{selected.label}</h3>
-							<p className="mt-0.5 font-mono text-xs text-muted" translate="no">{selected.id}</p>
 							<p className="mt-2">
 								{selected.portal ? (
-									<span className="rounded bg-panel-alt px-1.5 py-0.5 text-xs font-medium text-trace">PORTAL · physical device</span>
+									<span className="rounded bg-panel-alt px-1.5 py-0.5 text-xs font-medium text-trace">Physical device</span>
 								) : selSnippet?.text ? (
-									<span className="rounded bg-panel-alt px-1.5 py-0.5 text-xs font-medium">LINKED-DOC · has snippet</span>
+									<span className="rounded bg-panel-alt px-1.5 py-0.5 text-xs font-medium">Preview from linked documentation</span>
+								) : selected.href ? (
+									<span className="rounded bg-panel-alt px-1.5 py-0.5 text-xs font-medium">Links to documentation</span>
 								) : (
-									<span className="rounded bg-panel-alt px-1.5 py-0.5 text-xs font-medium">IN-DIAGRAM</span>
+									<span className="rounded bg-panel-alt px-1.5 py-0.5 text-xs font-medium">No documentation link</span>
 								)}
 							</p>
 							{selected.containers.length > 0 && (
-								<p className="mt-2 text-xs text-muted">In: {selected.containers.map((c) => nodeById.get(`stack:${c}`)?.label ?? c).join(" · ")}</p>
+								<p className="mt-2 text-xs text-muted">Part of: {selected.containers.map((c) => nodeById.get(`stack:${c}`)?.label ?? c).join(" · ")}</p>
 							)}
 							{selSnippet?.text ? (
 								<figure className="mt-3 rounded-md bg-panel-alt p-3">
 									<blockquote className="text-sm leading-relaxed">“{selSnippet.text}”</blockquote>
-									<figcaption className="mt-2 text-xs text-muted">Verbatim from the node’s upstream documentation.</figcaption>
+									<figcaption className="mt-2 text-xs text-muted">Exact wording from the linked documentation.</figcaption>
 								</figure>
 							) : (
 								<p className="mt-3 rounded-md bg-panel-alt p-3 text-sm text-muted">
-									{selected.href ? "No extractable snippet for this link — open the upstream documentation for the source text." : "This node carries no upstream link in the diagram."}
+									{selected.href ? "No preview is available for this document. Use the link below to read it." : "The diagram doesn’t link to documentation for this component."}
 								</p>
 							)}
 							{selected.href && (
 								<a className="mt-3 inline-flex min-h-11 items-center gap-1.5 font-medium text-focus underline" href={selected.href} target="_blank" rel="noreferrer">
-									Open upstream documentation <ExternalLink size={14} aria-hidden />
+									Read the full documentation <ExternalLink size={14} aria-hidden />
 								</a>
 							)}
 							{selected.portal && (
-								<button type="button" disabled title="A storage-device breakout diagram has not been registered yet" className="mt-2 flex min-h-11 w-full cursor-not-allowed items-center justify-center rounded-md border border-line bg-paper px-3 text-sm text-muted">
-									Enter device diagram — not yet registered
-								</button>
+								<p className="mt-2 text-sm text-muted">This physical device has no detailed diagram yet — there’s nothing further to open.</p>
 							)}
 							<div className="mt-4 grid grid-cols-2 gap-3 text-sm">
 								<div>
 									<h4 className="flex items-center gap-1 font-medium"><ArrowUp size={14} aria-hidden /> Above</h4>
 									{selNeighbours.up.length ? selNeighbours.up.map((id) => (
 										<button key={id} type="button" className="mt-1 block min-h-8 text-left underline-offset-2 hover:underline" onClick={() => selectNode(id, true)}>{nodeById.get(id)?.label ?? id}</button>
-									)) : <p className="mt-1 text-muted">—</p>}
+									)) : <p className="mt-1 text-muted">None</p>}
 								</div>
 								<div>
 									<h4 className="flex items-center gap-1 font-medium"><ArrowDown size={14} aria-hidden /> Below</h4>
 									{selNeighbours.down.length ? selNeighbours.down.map((id) => (
 										<button key={id} type="button" className="mt-1 block min-h-8 text-left underline-offset-2 hover:underline" onClick={() => selectNode(id, true)}>{nodeById.get(id)?.label ?? id}</button>
-									)) : <p className="mt-1 text-muted">—</p>}
+									)) : <p className="mt-1 text-muted">None</p>}
 								</div>
 							</div>
 						</div>
 					) : (
-						<p className="text-sm text-muted">Select any node on the map (or press ⌘K to search) — its upstream documentation snippet appears here.</p>
+						<p className="text-sm text-muted">Select a component on the map — or press ⌘K to search — to see its details and documentation here.</p>
 					)}
 				</aside>
 			</div>
