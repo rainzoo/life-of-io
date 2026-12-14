@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	ArrowDown,
 	ArrowUp,
+	ChevronsLeft,
+	ChevronsRight,
 	ExternalLink,
 	Layers,
 	List,
@@ -786,11 +788,13 @@ export default function StorageStackApp({
 
 			{/* Scrubber */}
 			<div className="sticky bottom-0 z-30 flex min-h-16 items-center gap-2 border-t border-line bg-panel px-3 pb-[env(safe-area-inset-bottom)]" role="group" aria-label="Journey controls">
+				<button type="button" aria-label="First step" className="inline-flex size-11 items-center justify-center rounded-md border border-line hover:border-ink disabled:opacity-40" disabled={stepIdx === 0} onClick={() => goStep(0)}><ChevronsLeft size={16} aria-hidden /></button>
 				<button type="button" aria-label="Previous step" className="inline-flex size-11 items-center justify-center rounded-md border border-line hover:border-ink disabled:opacity-40" disabled={stepIdx === 0} onClick={() => goStep(stepIdx - 1)}><SkipBack size={16} aria-hidden /></button>
 				<button type="button" aria-label={playing ? "Pause" : "Play"} className="inline-flex size-11 items-center justify-center rounded-md bg-trace text-white hover:opacity-90" onClick={() => { if (stepIdx >= journey.steps.length - 1) setStepIdx(0); setPlaying((p) => !p); }}>
 					{playing ? <Pause size={16} aria-hidden /> : <Play size={16} aria-hidden />}
 				</button>
 				<button type="button" aria-label="Next step" className="inline-flex size-11 items-center justify-center rounded-md border border-line hover:border-ink disabled:opacity-40" disabled={stepIdx === journey.steps.length - 1} onClick={() => goStep(stepIdx + 1)}><SkipForward size={16} aria-hidden /></button>
+				<button type="button" aria-label="Last step" className="inline-flex size-11 items-center justify-center rounded-md border border-line hover:border-ink disabled:opacity-40" disabled={stepIdx === journey.steps.length - 1} onClick={() => goStep(journey.steps.length - 1)}><ChevronsRight size={16} aria-hidden /></button>
 				<label className="sr-only" htmlFor="step-slider">Journey step</label>
 				<input
 					id="step-slider"
