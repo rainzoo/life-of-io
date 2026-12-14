@@ -173,18 +173,33 @@ export default function StorageStackApp({
 		return m;
 	}, [journey]);
 	// Real diagram edges joining two components of this journey — the only
-	// arrows the journey view shows, and the only ones that ever animate. (Edges to
-	// neighbours outside the journey are context on the nodes, not the path.)
+	// diagram arrows the journey view shows. (Edges to neighbours outside
+	// the journey are context on the nodes, not the path.) These stay static;
+	// animation runs on journey connectors (below), never on diagram edges.
 	const journeyEdgeSet = useMemo(
 		() => new Set(flowEdges.filter((e) => stepNodeSet.has(e.from) && stepNodeSet.has(e.to)).map((e) => `${e.from}\0${e.to}`)),
 		[flowEdges, stepNodeSet],
 	);
 
-	// Packet route during Play: previous step's last node → this step's nodes in path order.
-	const packetPoints = useMemo(() => {
+	// Journey sequence for the current step: previous step's last node, then
+	// this step's nodes in path (badge) order, consecutive duplicates removed.
+	// Amber connectors join these pairs so an arrow follows every step
+	// transition (e.g. Applications -> VFS -> ext4), which frozen diagram
+	// edges mostly do not connect. Connectors show journey order only —
+	// they are not diagram edges and never imply topology.
+	const stepPathIds = useMemo(() => {
 		const ids = [stepIdx > 0 ? journey.steps[stepIdx - 1]?.nodeIds.at(-1) : undefined, ...(step?.nodeIds ?? [])];
+		const out: string[] = [];
+		for (const id of ids) if (id && out[out.length - 1] !== id) out.push(id);
+		return out;
+	}, [journey, stepIdx, step]);
+	const stepPathPairs = useMemo(() => stepPathIds.slice(1).map((to, i) => [stepPathIds[i], to] as const), [stepPathIds]);
+	const connectorTargets = useMemo(() => new Set(stepPathPairs.map((p) => p[1])), [stepPathPairs]);
+
+	// Packet route during Play follows the same step sequence.
+	const packetPoints = useMemo(() => {
 		const pts: { x: number; y: number }[] = [];
-		for (const id of ids) {
+		for (const id of stepPathIds) {
 			if (!id) continue;
 			const p = pos.get(id);
 			if (!p) continue;
@@ -193,7 +208,7 @@ export default function StorageStackApp({
 			if (!last || last.x !== pt.x || last.y !== pt.y) pts.push(pt);
 		}
 		return pts;
-	}, [journey, stepIdx, step, pos]);
+	}, [stepPathIds, pos]);
 
 	useEffect(() => {
 		if (!playing || fullStack || view !== "map" || packetPoints.length < 2) return;
@@ -258,6 +273,20 @@ export default function StorageStackApp({
 		if (stepNodeSet.has(id)) return 0.9;
 		if (visibleSet.has(id)) return 0.55;
 		return 0.22;
+	};
+
+	// Anchor a line on the node boundaries facing each other (dominant axis
+	// decides the side), so arrowheads land visibly on the node they point
+	// into from any direction — never forced into the top centre.
+	const anchors = (a: Pt, b: Pt) => {
+		const dx = b.x - a.x; const dy = b.y - a.y;
+		const vertical = Math.abs(dy) >= Math.abs(dx);
+		return [
+			vertical ? a.x + NODE_W / 2 : dx > 0 ? a.x + NODE_W : a.x,
+			vertical ? (dy > 0 ? a.y + NODE_H : a.y) : a.y + NODE_H / 2,
+			vertical ? b.x + NODE_W / 2 : dx > 0 ? b.x : b.x + NODE_W,
+			vertical ? (dy > 0 ? b.y : b.y + NODE_H) : b.y + NODE_H / 2,
+		] as const;
 	};
 
 	const selectNode = useCallback(
@@ -572,6 +601,9 @@ export default function StorageStackApp({
 										<marker id="arrow-idle" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">
 											<path d="M0,0 L8,4 L0,8 Z" fill="#b9c2cb" />
 										</marker>
+										<marker id="arrow-bypass" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+											<path d="M0,0 L8,4 L0,8 Z" fill="#8a6d5a" />
+										</marker>
 									</defs>
 									{bands.map((b) => {
 										const band = BANDS.find((x) => x.id === b.id);
@@ -588,46 +620,42 @@ export default function StorageStackApp({
 										// Journey view shows only arrows on the journey itself — edges to
 										// off-journey neighbours render nothing (no faint ghost web).
 										// Full Stack shows every edge, statically.
-										const fromActive = activeNodeSet.has(e.from);
 										const toActive = activeNodeSet.has(e.to);
 										const isJourneyEdge = journeyEdgeSet.has(`${e.from}\0${e.to}`);
 										const revealed = (firstStepOf.get(e.from) ?? Infinity) <= stepIdx && (firstStepOf.get(e.to) ?? Infinity) <= stepIdx;
 										if (!fullStack && !(isJourneyEdge && revealed)) return null;
-										// An arrow into an already-visited current-step target would
-										// point against steps like read copy-out (Page cache ->
-										// process) — suppress it in the journey view.
+										// Diagram arrows stay static and faint. Suppress one when
+										// a journey connector already arrives at its target this
+										// step (no double arrows into one node), or when its
+										// target is an already-visited current-step node (it
+										// would point against steps like read copy-out).
+										if (!fullStack && connectorTargets.has(e.to)) return null;
 										if (!fullStack && toActive && firstStepOf.get(e.to) !== stepIdx) return null;
 										if (filter && (nodeOpacity(e.from) <= 0.3 || nodeOpacity(e.to) <= 0.3)) return null;
-										// Flow animates only when the journey arrives at the edge's
-										// target this step (target first reached now).
-										// (Extracted arrows rarely join two nodes of this journey, so
-										// many steps legitimately animate none; sequence is carried by
-										// badges/stagger, topology is never invented.)
-										const flows = !fullStack && isJourneyEdge && revealed && toActive && firstStepOf.get(e.to) === stepIdx;
-										const bothActive = flows && fromActive && toActive;
-										const flowOrder = activeOrder.get(e.from) ?? activeOrder.get(e.to) ?? 0;
-										const edgeDelay = flowOrder * 130 + 120;
-										// Anchor endpoints on the node boundaries facing each other
-										// (dominant axis decides the side), so the arrowhead lands
-										// visibly on the edge it points into from any direction —
-										// never forced into the top centre and hidden under the node.
-										const acx = a.x + NODE_W / 2; const acy = a.y + NODE_H / 2;
-										const bcx = b.x + NODE_W / 2; const bcy = b.y + NODE_H / 2;
-										const dx = bcx - acx; const dy = bcy - acy;
-										const vertical = Math.abs(dy) >= Math.abs(dx);
-										const x1 = vertical ? acx : dx > 0 ? a.x + NODE_W : a.x;
-										const y1 = vertical ? (dy > 0 ? a.y + NODE_H : a.y) : acy;
-										const x2 = vertical ? bcx : dx > 0 ? b.x : b.x + NODE_W;
-										const y2 = vertical ? (dy > 0 ? b.y : b.y + NODE_H) : bcy;
+										const [x1, y1, x2, y2] = anchors(a, b);
 										return (
 											<line key={i} x1={x1} y1={y1} x2={x2} y2={y2}
-												className={flows ? "edge-line edge-flow" : "edge-line"}
-												style={flows ? { transitionDelay: `${edgeDelay}ms`, animationDelay: `${edgeDelay}ms` } : undefined}
-												markerEnd={flows ? "url(#arrow-active)" : "url(#arrow-idle)"}
-												stroke={flows ? "#a85b00" : e.type === "bypass" ? "#8a6d5a" : "#b9c2cb"}
-												strokeWidth={bothActive ? 2.5 : flows ? 1.8 : 1.1}
-												strokeDasharray={flows ? "6 5" : e.type === "bypass" ? "5 3" : undefined}
-												opacity={flows ? 0.95 : 0.55} />
+												className="edge-line"
+												markerEnd={e.type === "bypass" ? "url(#arrow-bypass)" : "url(#arrow-idle)"}
+												stroke={e.type === "bypass" ? "#8a6d5a" : "#b9c2cb"}
+												strokeWidth={1.1}
+												strokeDasharray={e.type === "bypass" ? "5 3" : undefined}
+												opacity={0.55} />
+										);
+									})}
+									{/* Journey connectors: amber animated arrows along this step's
+									    sequence (previous node -> step nodes in badge order).
+									    They show journey order, distinct from static diagram edges. */}
+									{!fullStack && stepPathPairs.map(([fromId, toId], i) => {
+										const a = pos.get(fromId); const b = pos.get(toId);
+										if (!a || !b) return null;
+										const [x1, y1, x2, y2] = anchors(a, b);
+										return (
+											<line key={`${fromId}->${toId}`} x1={x1} y1={y1} x2={x2} y2={y2}
+												className="edge-line edge-flow edge-journey"
+												style={{ transitionDelay: `${i * 130 + 120}ms`, animationDelay: `${i * 130 + 120}ms` }}
+												markerEnd="url(#arrow-active)"
+												stroke="#a85b00" strokeWidth={2.5} strokeDasharray="6 5" opacity={0.95} />
 										);
 									})}
 									{playing && !fullStack && packet && (

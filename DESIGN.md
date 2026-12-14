@@ -124,11 +124,13 @@ icon set (lucide, labelled or `aria-hidden`) everywhere.
   it snaps. No page-load choreography, no scroll-triggered reveals.
   Step changes reveal nodes in path order (staggered delay; badges carry
   each component's stable position in the whole journey — never a per-step
-  counter — with travelled components keeping theirs), only real diagram
-  edges joining journey components ever carry the marching flow (only as
-  the journey arrives at that edge's target), and in Focus Mode they are the only arrows
-  drawn at all — appearing only once the journey has reached both of their
-  endpoints — anchored on the node boundaries they point into; earlier
+  counter — with travelled components keeping theirs). Amber journey
+  connectors carry the marching flow along the current step's sequence
+  (previous node into this step's nodes in badge order) so every step
+  transition has an arrow, since frozen diagram edges rarely join
+  consecutive journey components; diagram edges themselves stay static,
+  drawn in Focus Mode only once the journey has reached both endpoints.
+  All arrows anchor on the node boundaries they point into; earlier
   steps stay tinted as the travelled trace, and
   the camera follows only when the active centre is off-screen. During
   Play a packet travels the step sequence; the final step shows a
