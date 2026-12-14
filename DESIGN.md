@@ -73,7 +73,7 @@ the inspector; data-dense panels may run tighter.
 ├───────────┬─────────────────────────────────────────┬─────────────────┤
 │ Journeys  │  SCHEMATIC MAP (redrawn, §plan-12)      │ INSPECTOR       │
 │ rail:     │  vertical strata, branches preserved,   │ step n/N (mono, │
-│ 5 commands│  pan/zoom + zoom buttons (no minimap),  │ tabular) + step │
+│ 5 commands│  pan/zoom + minimap,                    │ tabular) + step │
 │ filters:  │  journey path lit, rest dimmed          │ text ABOVE node │
 │ 6 groups  │  chip: journey · step · mode            │ evidence: label,│
 │           │                                         │ tier badge,     │
@@ -95,7 +95,7 @@ the inspector; data-dense panels may run tighter.
   alternatives.
 - Map nodes are real `<button>`s (DOM buttons positioned over the
   schematic SVG layer). ←/→ step through the journey rather than moving
-  focus along edges; there is no roving tabindex or minimap — location is
+  focus along edges; there is no roving tabindex — location is
   the on-map chip (`journey · step n/N · Focus Mode / Full Stack`).
 
 ## Components & states
@@ -118,9 +118,13 @@ icon set (lucide, labelled or `aria-hidden`) everywhere.
 - **Inspector:** plain-language provenance badge (e.g. "Preview from linked
   documentation", "Beyond the diagram · extra detail"), snippet blockquote
   with source link (when no preview exists, the panel says so and points to
-  the documentation link below — never fake text), ↑above/↓below neighbour
+  the documentation link below — never fake text), Previous/Next neighbour
   buttons (focus moves to that component), "Read the full documentation" as
-  a real `<a>` (Cmd/Ctrl-click works).
+  a real `<a>` (Cmd/Ctrl-click works). In Full Stack the inspector is a
+  floating overlay (hidden on entry for a map-first fit-to-width view,
+  opened by selecting a component, dismissible via its close button or a
+  “Details” button on the map) so the reference map keeps the full width;
+  the journey view keeps it docked.
 - **Search:** command palette (`⌘K`), autocomplete over labels + `/dev/*` +
   aliases; empty state teaches ("Try `/dev/nvme`, `blk_mq`, `dm-crypt`…")
   with recovery, never bare "No results".
@@ -178,7 +182,7 @@ is the point (Vale scope, plan §10).
 | 1 | Wall of options: 180 components + journeys + filters at once | Journey view always Focus Mode (no toggle); toolbar “View Full Stack” is the opt-in static reference view; six curated filter groups (desktop), other groups deep-link-only | Design review, Phase 1 exit; filter list and Full Stack button settled in the post-Phase-4 bug scrub |
 | 2 | Visual noise floor: poster gives every node equal weight | Schematic redraw; path+direct neighbours full weight, rest dimmed; one accent | Phase 1 screenshot check |
 | 3 | Memory bridge: step text vs node evidence in separate places | Single inspector: step text above its node's evidence | Phase 2 exit |
-| 4 | Hidden navigation after zoom/pan | On-map location chip (`journey · step n/N · Focus Mode / Full Stack`) always visible; reset-view button. No minimap or breadcrumb ships | Phase 1 exit |
+| 4 | Hidden navigation after zoom/pan | On-map location chip (`journey · step n/N · Focus Mode / Full Stack`) always visible; reset-view button; minimap with viewport rectangle (click/arrow-key pan). No breadcrumb ships | Phase 1 exit |
 | 5 | Jargon barrier | Mono identifiers defined by their linked-documentation snippet in-pane; first-use expansions in beyond-the-diagram narration (Vale) | Vale + Phase 0 freeze |
 | 6 | Embed-SVG plan: unresponsive, inaccessible, unextensible | Superseded (§12): redrawn DOM schematic, graph-equality verification | `content:check` graph diff |
 | 7 | Gesture-only zoom (pinch) | Buttons + keyboard zoom alternatives; pan via drag AND List view | Web-guidelines gate, Phase 3 |

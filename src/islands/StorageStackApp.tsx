@@ -5,10 +5,13 @@ import {
 	ChevronDown,
 	ChevronsLeft,
 	ChevronsRight,
+	Expand,
 	ExternalLink,
 	Layers,
 	List,
 	Map as MapIcon,
+	MoveHorizontal,
+	PanelRight,
 	Pause,
 	Play,
 	RotateCcw,
@@ -164,6 +167,7 @@ export default function StorageStackApp({
 	// Mobile inspector is a bottom sheet; allow collapsing it to the header
 	// row so the map underneath stays reachable (desktop always expanded).
 	const [sheetOpen, setSheetOpen] = useState(true);
+	const [mapSize, setMapSize] = useState({ w: 0, h: 0 });
 	const camTimerRef = useRef<number | null>(null);
 	// Node explicitly requested via ?node= deep link (vs the initial
 	// step-1 selection): only this gets camera priority over the step fit.
@@ -334,13 +338,60 @@ export default function StorageStackApp({
 	const selectNode = useCallback(
 		(id: string, focus = false) => {
 			setSelectedId(id);
+			// In Full Stack the inspector is an overlay: selecting a component opens it.
+			if (fullStack) setSheetOpen(true);
 			if (focus) {
 				const t = panForNode(id);
 				if (t) setPan(t);
 			}
 		},
-		[panForNode],
+		[panForNode, fullStack],
 	);
+
+	// Fit-width / fit-all camera moves (animated unless reduced motion).
+	const animateCamera = useCallback((nextScale: number, nextPan: { x: number; y: number }) => {
+		const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+		setCamAnim(!reduced);
+		setScale(nextScale);
+		setPan(nextPan);
+		if (camTimerRef.current) window.clearTimeout(camTimerRef.current);
+		if (!reduced) camTimerRef.current = window.setTimeout(() => setCamAnim(false), 320);
+	}, []);
+
+	const fitView = useCallback(
+		(mode: "width" | "all") => {
+			const el = mapRef.current;
+			if (!el) return;
+			const s = mode === "width" ? el.clientWidth / VIEW_W : Math.min(el.clientWidth / VIEW_W, el.clientHeight / height);
+			if (mode === "width") animateCamera(s, { x: (el.clientWidth - VIEW_W * s) / 2, y: 8 });
+			else animateCamera(s, { x: (el.clientWidth - VIEW_W * s) / 2, y: (el.clientHeight - height * s) / 2 });
+		},
+		[animateCamera, height],
+	);
+
+	// Centre the map on a minimap pointer position (shared down/drag path).
+	const panToMinimapPoint = useCallback(
+		(clientX: number, clientY: number, rect: DOMRect) => {
+			const cx = ((clientX - rect.left) / rect.width) * VIEW_W;
+			const cy = ((clientY - rect.top) / rect.height) * height;
+			const clamp = (v: number, lo: number, hi: number) => (lo > hi ? 0 : Math.min(hi, Math.max(lo, v)));
+			setPan({
+				x: clamp(mapSize.w / 2 - cx * scale, mapSize.w - VIEW_W * scale - 64, 32),
+				y: clamp(mapSize.h / 2 - cy * scale, mapSize.h - height * scale - 64, 32),
+			});
+		},
+		[mapSize, scale, height],
+	);
+
+	// Track map viewport size for the minimap's viewport rectangle.
+	useEffect(() => {
+		const el = mapRef.current;
+		if (!el) return;
+		const ro = new ResizeObserver(() => setMapSize({ w: el.clientWidth, h: el.clientHeight }));
+		ro.observe(el);
+		setMapSize({ w: el.clientWidth, h: el.clientHeight });
+		return () => ro.disconnect();
+	}, [view]);
 
 	// Deep-link sync (mount only): apply ?journey=&step=&node=&view=&filter=
 	// after hydration so the first client render matches SSR (no #418 mismatch).
@@ -550,7 +601,18 @@ export default function StorageStackApp({
 					type="button"
 					aria-pressed={fullStack}
 					className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-line bg-paper px-3 text-sm hover:border-ink"
-					onClick={() => { setFullStack((v) => !v); setPlaying(false); if (!fullStack) setView("map"); }}
+					onClick={() => {
+						setFullStack((v) => !v);
+						setPlaying(false);
+						if (!fullStack) {
+							setView("map");
+							// Map-first reference view: inspector becomes an on-demand
+							// overlay, and the camera fits the full width once the
+							// layout has settled (next frame reads the widened map).
+							setSheetOpen(false);
+							requestAnimationFrame(() => fitView("width"));
+						}
+					}}
 				>
 					<Layers size={16} aria-hidden /> {fullStack ? "Back to Journey" : "View Full Stack"}
 				</button>
@@ -560,6 +622,8 @@ export default function StorageStackApp({
 						<span className="tabular w-12 text-center text-sm" aria-live="off">{Math.round(scale * 100)}%</span>
 						<button type="button" aria-label="Zoom in" className="inline-flex size-11 items-center justify-center rounded-md border border-line bg-paper hover:border-ink" onClick={() => setScale((s) => Math.min(3, s * 1.25))}><ZoomIn size={16} aria-hidden /></button>
 						<button type="button" aria-label="Reset view" className="inline-flex size-11 items-center justify-center rounded-md border border-line bg-paper hover:border-ink" onClick={() => { setScale(1); setPan({ x: 0, y: 0 }); }}><RotateCcw size={16} aria-hidden /></button>
+						<button type="button" aria-label="Fit map width" title="Fit map width" className="inline-flex size-11 items-center justify-center rounded-md border border-line bg-paper hover:border-ink" onClick={() => fitView("width")}><MoveHorizontal size={16} aria-hidden /></button>
+						<button type="button" aria-label="Fit entire diagram" title="Fit entire diagram" className="inline-flex size-11 items-center justify-center rounded-md border border-line bg-paper hover:border-ink" onClick={() => fitView("all")}><Expand size={16} aria-hidden /></button>
 					</span>
 				)}
 			</div>
@@ -608,7 +672,7 @@ export default function StorageStackApp({
 				<p key={msg} role="status" className="border-b border-line bg-panel-alt px-3 py-2 text-sm text-ink">{msg}</p>
 			))}
 
-			<div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+			<div className="relative flex min-h-0 flex-1 flex-col lg:flex-row">
 				{/* Journey rail */}
 				<nav aria-label="Journeys" className="shrink-0 border-b border-line bg-panel-alt p-3 lg:w-60 lg:border-b-0 lg:border-r">
 					<h2 className="text-sm font-semibold">Journeys</h2>
@@ -799,6 +863,47 @@ export default function StorageStackApp({
 									);
 								})}
 							</div>
+							{fullStack && !sheetOpen && (
+								<button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={() => setSheetOpen(true)} className="absolute right-2 top-2 z-20 hidden min-h-11 items-center gap-1.5 rounded-md border border-line bg-panel px-3 text-sm shadow-sm hover:border-ink lg:inline-flex">
+									<PanelRight size={16} aria-hidden /> Details
+								</button>
+							)}
+							<div
+								role="button"
+								tabIndex={0}
+								aria-label="Minimap. Click or use arrow keys to pan the map."
+								className="absolute bottom-3 left-3 z-20 hidden w-[168px] cursor-pointer touch-none rounded-md border border-line bg-panel/90 p-1 shadow-sm focus-visible:outline-focus sm:block"
+								onPointerDown={(e) => {
+									e.stopPropagation();
+									e.currentTarget.setPointerCapture(e.pointerId);
+									panToMinimapPoint(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
+								}}
+								onPointerMove={(e) => {
+									if (e.buttons & 1) panToMinimapPoint(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
+								}}
+								onKeyDown={(e) => {
+									// stopPropagation: the global handler would otherwise also step the journey.
+									const d = 80;
+									if (e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); setPan((p) => ({ ...p, x: p.x + d })); }
+									else if (e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); setPan((p) => ({ ...p, x: p.x - d })); }
+									else if (e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); setPan((p) => ({ ...p, y: p.y + d })); }
+									else if (e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); setPan((p) => ({ ...p, y: p.y - d })); }
+								}}
+							>
+								<svg viewBox={`0 0 ${VIEW_W} ${height}`} className="block h-auto w-full" aria-hidden>
+									{bands.map((b) => (
+										<rect key={b.id} x={4} y={b.y} width={VIEW_W - 8} height={b.height} rx={24} fill={BANDS.find((x) => x.id === b.id)?.tint ?? "#eceff2"} stroke="#d4dae0" />
+									))}
+									{[...stepNodeSet].flatMap((id) => {
+										const p = pos.get(id);
+										return p ? [<circle key={id} cx={p.x + NODE_W / 2} cy={p.y + NODE_H / 2} r={16} fill="#a85b00" opacity={activeNodeSet.has(id) ? 0.95 : 0.45} />] : [];
+									})}
+									{selectedId && pos.get(selectedId) && (
+										<circle cx={pos.get(selectedId)!.x + NODE_W / 2} cy={pos.get(selectedId)!.y + NODE_H / 2} r={24} fill="none" stroke="#0b5fff" strokeWidth={10} />
+									)}
+									{mapSize.w > 0 && <rect x={-pan.x / scale} y={-pan.y / scale} width={mapSize.w / scale} height={mapSize.h / scale} fill="none" stroke="#17202a" strokeWidth={8} opacity={0.7} />}
+								</svg>
+							</div>
 						</div>
 					)}
 				</div>
@@ -806,13 +911,18 @@ export default function StorageStackApp({
 				{/* Inspector */}
 				<aside
 					aria-label="Component and step details"
-					className="shrink-0 overflow-y-auto border-t border-line bg-panel p-4 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-16 max-lg:z-20 max-lg:max-h-[42vh] max-lg:shadow-lg lg:w-[360px] lg:border-l lg:border-t-0"
+					className={`shrink-0 overflow-y-auto border-t border-line bg-panel p-4 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-16 max-lg:z-20 max-lg:max-h-[42vh] max-lg:shadow-lg lg:w-[360px] lg:border-l lg:border-t-0 ${fullStack ? `lg:absolute lg:inset-y-0 lg:right-0 lg:z-30 lg:shadow-xl ${sheetOpen ? "" : "lg:hidden"}` : ""}`}
 				>
 					<div className="flex items-start justify-between gap-2">
 						<p className="text-xs uppercase tracking-wide text-muted">Step <span className="tabular">{stepIdx + 1} of {journey.steps.length}</span> · {journey.label}</p>
 						<button type="button" aria-expanded={sheetOpen} aria-label={sheetOpen ? "Collapse details panel" : "Expand details panel"} onClick={() => setSheetOpen((o) => !o)} className="-mr-2 -mt-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md hover:bg-panel-alt lg:hidden">
 							<ChevronDown size={18} aria-hidden className={sheetOpen ? "" : "rotate-180"} />
 						</button>
+						{fullStack && (
+							<button type="button" aria-label="Hide details panel" onClick={() => setSheetOpen(false)} className="-mr-2 -mt-2 hidden min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md hover:bg-panel-alt lg:inline-flex">
+								<X size={18} aria-hidden />
+							</button>
+						)}
 					</div>
 					<div className={sheetOpen ? undefined : "max-lg:hidden"}>
 					<div key={`${journeyId}:${stepIdx}`} className="step-enter">
@@ -865,13 +975,13 @@ export default function StorageStackApp({
 							)}
 							<div className="mt-4 grid grid-cols-2 gap-3 text-sm">
 								<div>
-									<h4 className="flex items-center gap-1 font-medium"><ArrowUp size={14} aria-hidden /> Above</h4>
+									<h4 className="flex items-center gap-1 font-medium"><ArrowUp size={14} aria-hidden /> Previous</h4>
 									{selNeighbours.up.length ? selNeighbours.up.map((id) => (
 										<button key={id} type="button" className="mt-1 block min-h-8 text-left underline-offset-2 hover:underline" onClick={() => selectNode(id, true)}>{nodeById.get(id)?.label ?? id}</button>
 									)) : <p className="mt-1 text-muted">None</p>}
 								</div>
 								<div>
-									<h4 className="flex items-center gap-1 font-medium"><ArrowDown size={14} aria-hidden /> Below</h4>
+									<h4 className="flex items-center gap-1 font-medium"><ArrowDown size={14} aria-hidden /> Next</h4>
 									{selNeighbours.down.length ? selNeighbours.down.map((id) => (
 										<button key={id} type="button" className="mt-1 block min-h-8 text-left underline-offset-2 hover:underline" onClick={() => selectNode(id, true)}>{nodeById.get(id)?.label ?? id}</button>
 									)) : <p className="mt-1 text-muted">None</p>}

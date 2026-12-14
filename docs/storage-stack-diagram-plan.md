@@ -97,10 +97,11 @@ frozen content (CI-verified). Full visual contract: `DESIGN.md`.
   “View Full Stack” button switches to a static, un-dimmed,
   everything-clickable reference view (“Back to Journey” returns; Full
   Stack is not deep-linked). An on-map chip (`journey · step n/N · mode`)
-  always shows location; pan/zoom has buttons + reset (no minimap ships).
+  always shows location; pan/zoom has buttons + reset + minimap
+  (viewport rectangle, click/arrow-key pan; hidden below `sm`).
 - **Inspector (never a modal):** step text co-located above node evidence —
   frozen label, plain-language provenance badge, verbatim snippet (+
-  upstream `<a>`), ↑above/↓below neighbour navigation.
+  upstream `<a>`), Previous/Next neighbour navigation.
 - **Patterns:** command-palette search (label/`/dev/*`/alias, autocomplete);
   path-diff (buffered vs Direct I/O, via `pathDiffWith`); amber journey
   connectors along each step's sequence plus a travelling packet during
