@@ -213,7 +213,7 @@ export default function StorageStackApp({
 	}, [stepPathIds, pos]);
 
 	useEffect(() => {
-		if (!playing || fullStack || view !== "map" || packetPoints.length < 2) return;
+		if (!playing || fullStack || filter || view !== "map" || packetPoints.length < 2) return;
 		if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 		const scaled = packetPoints.slice(1).map((pt, i) => {
 			const a = packetPoints[i];
@@ -242,8 +242,10 @@ export default function StorageStackApp({
 			raf = requestAnimationFrame(tick);
 		};
 		raf = requestAnimationFrame(tick);
-		return () => cancelAnimationFrame(raf);
-	}, [playing, fullStack, view, packetPoints, speed]);
+		// Clear on cleanup so a stale packet never renders on a step/journey
+		// whose route has fewer than two points (effect early-returns there).
+		return () => { cancelAnimationFrame(raf); setPacket(null); };
+	}, [playing, fullStack, filter, view, packetPoints, speed]);
 
 	// neighbours of a node via extracted edges
 	const neighbours = useCallback(
@@ -258,11 +260,14 @@ export default function StorageStackApp({
 		},
 		[flowEdges],
 	);
+	// Journey nodes plus their DIRECT neighbours only. Membership must be
+	// tested against the journey snapshot — testing the growing set lets
+	// neighbours-of-neighbours cascade in (57 nodes instead of 34 on Write).
 	const visibleSet = useMemo(() => {
 		const s = new Set<string>(stepNodeSet);
 		for (const e of flowEdges) {
-			if (s.has(e.from)) s.add(e.to);
-			if (s.has(e.to)) s.add(e.from);
+			if (stepNodeSet.has(e.from)) s.add(e.to);
+			if (stepNodeSet.has(e.to)) s.add(e.from);
 		}
 		return s;
 	}, [flowEdges, stepNodeSet]);
@@ -324,7 +329,12 @@ export default function StorageStackApp({
 			}
 			if (p.get("view") === "list") setView("list");
 			const f = p.get("filter");
-			if (f) setFilter(f);
+			if (f) {
+				// Unknown filter values must not dim the whole map with no way
+				// to clear it (the filter chips are desktop-only).
+				if (nodes.some((n) => n.slug === f || n.containers.includes(f))) setFilter(f);
+				else setNotices([`“${f}” isn’t a diagram group. Showing all components — pick a group from Filter by diagram group.`]);
+			}
 		});
 		return () => cancelAnimationFrame(raf);
 	}, [journeys, nodes]);
@@ -411,7 +421,7 @@ export default function StorageStackApp({
 			}
 			if (paletteOpen) {
 				if (ev.key === "Escape") setPaletteOpen(false);
-				if (ev.key === "ArrowDown") { ev.preventDefault(); setPaletteIdx((i) => Math.min(i + 1, searchResults.length - 1)); }
+				if (ev.key === "ArrowDown" && searchResults.length) { ev.preventDefault(); setPaletteIdx((i) => Math.min(i + 1, searchResults.length - 1)); }
 				if (ev.key === "ArrowUp") { ev.preventDefault(); setPaletteIdx((i) => Math.max(i - 1, 0)); }
 				if (ev.key === "Enter" && searchResults[paletteIdx]) {
 					selectNode(searchResults[paletteIdx].id, true);
@@ -580,7 +590,7 @@ export default function StorageStackApp({
 						<div
 							ref={mapRef}
 							className="relative h-full cursor-grab overflow-hidden active:cursor-grabbing"
-							style={{ touchAction: "manipulation" }}
+							style={{ touchAction: "none" }}
 							onPointerDown={(e) => { setCamAnim(false); dragRef.current = { sx: e.clientX, sy: e.clientY, ox: pan.x, oy: pan.y }; }}
 							onPointerMove={(e) => { const d = dragRef.current; if (d) setPan({ x: d.ox + e.clientX - d.sx, y: d.oy + e.clientY - d.sy }); }}
 							onPointerUp={() => { dragRef.current = null; }}
@@ -651,6 +661,7 @@ export default function StorageStackApp({
 									{!fullStack && stepPathPairs.map(([fromId, toId], i) => {
 										const a = pos.get(fromId); const b = pos.get(toId);
 										if (!a || !b) return null;
+										if (filter && (nodeOpacity(fromId) <= 0.3 || nodeOpacity(toId) <= 0.3)) return null;
 										const [x1, y1, x2, y2] = anchors(a, b);
 										return (
 											<line key={`${fromId}->${toId}`} x1={x1} y1={y1} x2={x2} y2={y2}
