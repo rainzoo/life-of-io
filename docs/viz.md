@@ -1,5 +1,12 @@
 # Visualisation
 
+> **Status: SUPERSEDED (historical input, do not build from this).** This
+> spec describes the discarded pre-Astro ext4-timeline design. The shipped
+> app is the schematic storage-stack redraw in
+> `docs/storage-stack-diagram-plan.md` (§3/§5) and `DESIGN.md`; the current
+> journeys live in `content/journeys.json` (20 steps). Kept for provenance
+> only — its step list informed, but does not govern, the shipped journeys.
+
 Create an interactive timeline slider visualization for the process of creating a file and persisting data in Linux using ext4 on a modern SSD (NVMe/SATA with TRIM, NCQ, FTL). Base it on these exact 43 steps, grouped into phases, with color-coded layers and animated components for technical detail:
 
 **Phase 0: Bash Shell Command Entry (Steps 0.1–0.6, Green)**

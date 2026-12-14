@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	ArrowDown,
 	ArrowUp,
+	ChevronDown,
 	ChevronsLeft,
 	ChevronsRight,
 	ExternalLink,
@@ -88,7 +89,9 @@ function layout(nodes: DiagramNode[]): { pos: Map<string, Pt>; height: number; b
 		const y = n.occurrences.find((o) => o.y != null)?.y ?? 0;
 		return BANDS.find((b) => y < b.maxY) ?? BANDS[BANDS.length - 1];
 	};
-	let cursor = 12;
+	// Top inset clears the on-map location chip so it never covers the
+	// first band's label.
+	let cursor = 38;
 	const bands: { id: string; label: string; y: number; height: number }[] = [];
 	for (const band of BANDS) {
 		const members = nodes
@@ -136,7 +139,10 @@ export default function StorageStackApp({
 	const [journeyId, setJourneyId] = useState("write");
 	const journey = journeys.find((j) => j.id === journeyId) ?? journeys[0];
 	const [stepIdx, setStepIdx] = useState(0);
-	const [selectedId, setSelectedId] = useState<string | null>(null);
+	// Start with step 1's first component selected so the inspector shows
+	// step + node evidence on first load (same as goStep/journey switch);
+	// derived only from props, so SSR and hydration agree.
+	const [selectedId, setSelectedId] = useState<string | null>(() => journey.steps[0]?.nodeIds[0] ?? null);
 	const [playing, setPlaying] = useState(false);
 	const [speed, setSpeed] = useState(1);
 	// Journey view (Focus Mode) is the only animated mode. fullStack is a
@@ -155,7 +161,13 @@ export default function StorageStackApp({
 	const mapRef = useRef<HTMLDivElement>(null);
 	const [camAnim, setCamAnim] = useState(false);
 	const [packet, setPacket] = useState<{ x: number; y: number } | null>(null);
+	// Mobile inspector is a bottom sheet; allow collapsing it to the header
+	// row so the map underneath stays reachable (desktop always expanded).
+	const [sheetOpen, setSheetOpen] = useState(true);
 	const camTimerRef = useRef<number | null>(null);
+	// Node explicitly requested via ?node= deep link (vs the initial
+	// step-1 selection): only this gets camera priority over the step fit.
+	const linkSelRef = useRef<string | null>(null);
 	const followedKeyRef = useRef<string | null>(null);
 
 	const step = journey.steps[stepIdx];
@@ -281,12 +293,12 @@ export default function StorageStackApp({
 
 	const nodeOpacity = (id: string) => {
 		const n = nodeById.get(id);
-		if (filter && !(n?.containers.includes(filter) || n?.slug === filter)) return 0.25;
+		if (filter && !(n?.containers.includes(filter) || n?.slug === filter)) return 0.42;
 		if (fullStack) return 1;
 		if (activeNodeSet.has(id)) return 1;
 		if (stepNodeSet.has(id)) return 0.9;
-		if (visibleSet.has(id)) return 0.55;
-		return 0.22;
+		if (visibleSet.has(id)) return 0.6;
+		return 0.42;
 	};
 
 	// Anchor a line on the node boundaries facing each other (dominant axis
@@ -303,15 +315,31 @@ export default function StorageStackApp({
 		] as const;
 	};
 
+	// Pan that centres a node, clamped so the map never floats into blank
+	// paper — shared by search/neighbour focus and deep-link node arrival.
+	const panForNode = useCallback(
+		(id: string) => {
+			const el = mapRef.current;
+			const p = pos.get(id);
+			if (!el || !p) return null;
+			const clamp = (v: number, lo: number, hi: number) => (lo > hi ? 0 : Math.min(hi, Math.max(lo, v)));
+			return {
+				x: clamp(el.clientWidth / 2 - (p.x + NODE_W / 2) * scale, el.clientWidth - VIEW_W * scale - 64, 32),
+				y: clamp(el.clientHeight / 2 - (p.y + NODE_H / 2) * scale, el.clientHeight - height * scale - 64, 32),
+			};
+		},
+		[pos, scale, height],
+	);
+
 	const selectNode = useCallback(
 		(id: string, focus = false) => {
 			setSelectedId(id);
 			if (focus) {
-				const p = pos.get(id);
-				if (p) setPan({ x: 300 - p.x * scale, y: 120 - p.y * scale });
+				const t = panForNode(id);
+				if (t) setPan(t);
 			}
 		},
-		[pos, scale],
+		[panForNode],
 	);
 
 	// Deep-link sync (mount only): apply ?journey=&step=&node=&view=&filter=
@@ -328,12 +356,30 @@ export default function StorageStackApp({
 			const target = journeys.find((j) => j.id === jid) ?? journeys[0];
 			if (jid && target && target.id === jid) setJourneyId(jid);
 			const s = Number(p.get("step") ?? 0);
-			if (Number.isInteger(s) && s >= 0 && s < target.steps.length) setStepIdx(s);
+			const stepValid = Number.isInteger(s) && s >= 0 && s < target.steps.length;
+			if (stepValid) setStepIdx(s);
+			// Without an explicit ?node=, select the deep-linked step's first
+			// component (mirrors goStep) so inspector, selection, and camera
+			// all agree on arrival instead of showing step 1's node.
+			const stepFirst = target.steps[stepValid ? s : 0]?.nodeIds[0];
 			const node = p.get("node");
 			if (node) {
-				if (nodes.some((n) => n.id === node)) setSelectedId(node);
-				else setNotices([`“${node}” isn’t a component in this diagram. Showing the ${target.label} journey instead — press ⌘K to search for a component.`]);
-			}
+				if (nodes.some((n) => n.id === node)) {
+					linkSelRef.current = node;
+					setSelectedId(node);
+					// Defer one frame: the camera-follow effect's rAF (queued
+					// on mount with the default step) must land first, or it
+					// would overwrite this pan with the default step's fit.
+					requestAnimationFrame(() => {
+						const t = panForNode(node);
+						if (t) setPan(t);
+					});
+				}
+				else {
+					setNotices([`“${node}” isn’t a component in this diagram. Showing the ${target.label} journey instead — press ⌘K to search for a component.`]);
+					if (stepFirst) setSelectedId(stepFirst);
+				}
+			} else if (stepFirst) setSelectedId(stepFirst);
 			if (p.get("view") === "list") setView("list");
 			const f = p.get("filter");
 			if (f) {
@@ -344,37 +390,62 @@ export default function StorageStackApp({
 			}
 		});
 		return () => cancelAnimationFrame(raf);
-	}, [journeys, nodes]);
+	}, [journeys, nodes, panForNode]);
 
-	// Camera follow: on step/journey change, pan so the active nodes are in view
-	// (only when their centre is off-screen — never fight a deliberate pan).
+	// Camera follow: on step/journey change, pan the minimum amount that
+	// brings the active nodes' bounding box inside the viewport (with a
+	// margin that also clears the location chip) — never fight a deliberate
+	// pan, and never centre extremes into clipped badges.
 	useEffect(() => {
 		const key = `${journeyId}:${stepIdx}`;
 		if (followedKeyRef.current === key) return;
 		const isFirst = followedKeyRef.current === null;
 		followedKeyRef.current = key;
-		if (isFirst || fullStack || view !== "map") return;
+		if (fullStack || view !== "map") return;
 		const raf = requestAnimationFrame(() => {
 			const el = mapRef.current;
 			if (!el) return;
-			const pts = [...activeNodeSet].flatMap((id) => {
+			// A selected node outside the current step (deep-linked ?node=)
+			// takes priority so it lands centred, not clipped at the edge of
+			// an oversized union box. Step changes reset the selection to an
+			// active node, so scrubbing is unaffected.
+			const fitIds = selectedId && linkSelRef.current === selectedId && !activeNodeSet.has(selectedId) ? new Set([selectedId]) : new Set(activeNodeSet);
+			const pts = [...fitIds].flatMap((id) => {
 				const p = pos.get(id);
 				return p ? [p] : [];
 			});
 			if (!pts.length) return;
-			const cx = (Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x)) + NODE_W) / 2;
-			const cy = (Math.min(...pts.map((p) => p.y)) + Math.max(...pts.map((p) => p.y)) + NODE_H) / 2;
-			const sx = pan.x + cx * scale;
-			const sy = pan.y + cy * scale;
-			if (sx > 48 && sx < el.clientWidth - 48 && sy > 48 && sy < el.clientHeight - 48) return;
+			const M = 56;
+			const minX = Math.min(...pts.map((p) => p.x));
+			const maxX = Math.max(...pts.map((p) => p.x)) + NODE_W;
+			const minY = Math.min(...pts.map((p) => p.y));
+			const maxY = Math.max(...pts.map((p) => p.y)) + NODE_H;
+			let nx = pan.x;
+			let ny = pan.y;
+			// Minimal shift per axis; oversized boxes centre (both endpoint
+			// labels stay visible even though neither fits fully).
+			if ((maxX - minX) * scale > el.clientWidth - M * 2) nx = el.clientWidth / 2 - ((minX + maxX) / 2) * scale;
+			else if (pan.x + minX * scale < M) nx = pan.x + (M - (pan.x + minX * scale));
+			else if (pan.x + maxX * scale > el.clientWidth - M) nx = pan.x - (pan.x + maxX * scale - (el.clientWidth - M));
+			if ((maxY - minY) * scale > el.clientHeight - M * 2) ny = el.clientHeight / 2 - ((minY + maxY) / 2) * scale;
+			else if (pan.y + minY * scale < M) ny = pan.y + (M - (pan.y + minY * scale));
+			else if (pan.y + maxY * scale > el.clientHeight - M) ny = pan.y - (pan.y + maxY * scale - (el.clientHeight - M));
+			if (nx === pan.x && ny === pan.y) return;
 			const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-			setCamAnim(!reduced);
-			setPan({ x: el.clientWidth / 2 - cx * scale, y: el.clientHeight / 2 - cy * scale });
+			// First load snaps (no page-load choreography); later follows slide.
+			setCamAnim(!reduced && !isFirst);
+			// Clamp so following near an edge never floats the map into blank
+			// paper or loses the far edge.
+			const clamp = (v: number, lo: number, hi: number) => (lo > hi ? 0 : Math.min(hi, Math.max(lo, v)));
+			setPan({
+				x: clamp(nx, el.clientWidth - VIEW_W * scale - 64, 32),
+				y: clamp(ny, el.clientHeight - height * scale - 64, 32),
+			});
 			if (camTimerRef.current) window.clearTimeout(camTimerRef.current);
 			if (!reduced) camTimerRef.current = window.setTimeout(() => setCamAnim(false), 320);
 		});
 		return () => cancelAnimationFrame(raf);
-	}, [journeyId, stepIdx, fullStack, view, activeNodeSet, pos, pan, scale]);
+	}, [journeyId, stepIdx, fullStack, view, activeNodeSet, selectedId, pos, pan, scale, height]);
 
 	// URL mirrors all state
 	useEffect(() => {
@@ -393,6 +464,7 @@ export default function StorageStackApp({
 		if (stepIdx >= journey.steps.length - 1) return;
 		const t = setTimeout(() => {
 			const next = Math.min(stepIdx + 1, journey.steps.length - 1);
+			linkSelRef.current = null; // playback follows the journey, not a deep-linked node
 			setStepIdx(next);
 			if (next >= journey.steps.length - 1) setPlaying(false);
 		}, 3400 / speed);
@@ -551,7 +623,7 @@ export default function StorageStackApp({
 									className={`min-h-11 w-full rounded-md border px-3 py-2 text-left ${j.id === journeyId ? "border-trace bg-panel" : "border-transparent hover:bg-panel"}`}
 								>
 									<span className="block text-sm font-medium">{j.label}</span>
-									<span className="block truncate font-mono text-xs text-muted" translate="no">{j.command}</span>
+									<span className="block font-mono text-xs text-muted" translate="no">{j.command}</span>
 								</button>
 							</li>
 						))}
@@ -652,7 +724,7 @@ export default function StorageStackApp({
 										// would point against steps like read copy-out).
 										if (!fullStack && connectorTargets.has(e.to)) return null;
 										if (!fullStack && toActive && firstStepOf.get(e.to) !== stepIdx) return null;
-										if (filter && (nodeOpacity(e.from) <= 0.3 || nodeOpacity(e.to) <= 0.3)) return null;
+										if (filter && (nodeOpacity(e.from) < 0.5 || nodeOpacity(e.to) < 0.5)) return null;
 										const [x1, y1, x2, y2] = anchors(a, b);
 										return (
 											<line key={i} x1={x1} y1={y1} x2={x2} y2={y2}
@@ -670,7 +742,7 @@ export default function StorageStackApp({
 									{!fullStack && stepPathPairs.map(([fromId, toId], i) => {
 										const a = pos.get(fromId); const b = pos.get(toId);
 										if (!a || !b) return null;
-										if (filter && (nodeOpacity(fromId) <= 0.3 || nodeOpacity(toId) <= 0.3)) return null;
+										if (filter && (nodeOpacity(fromId) < 0.5 || nodeOpacity(toId) < 0.5)) return null;
 										const [x1, y1, x2, y2] = anchors(a, b);
 										return (
 											<line key={`${fromId}->${toId}`} x1={x1} y1={y1} x2={x2} y2={y2}
@@ -704,7 +776,7 @@ export default function StorageStackApp({
 											aria-label={showBadge && journeyIdx !== undefined ? `${n.label} — ${journeyIdx + 1} of ${journeyOrder.size} in this journey` : n.label}
 											aria-pressed={isSelected}
 											onClick={() => selectNode(n.id)}
-											className={`map-node absolute flex items-center justify-center rounded border bg-panel px-1.5 text-center text-[11px] leading-tight ${isActive ? "node-pulse" : ""}`}
+											className={`map-node group absolute flex items-center justify-center rounded border bg-panel px-1.5 text-center text-[11px] leading-tight ${isActive ? "node-pulse" : ""}`}
 											style={{
 												left: p.x, top: p.y, width: NODE_W, height: NODE_H,
 												opacity: nodeOpacity(n.id),
@@ -722,7 +794,7 @@ export default function StorageStackApp({
 											{showBadge && journeyIdx !== undefined && (
 												<span aria-hidden className={`tabular absolute -left-2 -top-2 z-10 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none shadow-sm ${isActive ? "bg-trace text-white" : "border border-[#cbb27a] bg-[#f6edd9] text-[#7a4d00]"}`}>{journeyIdx + 1}</span>
 											)}
-											{n.href && <ExternalLink aria-hidden size={9} strokeWidth={2.5} className="absolute right-1 top-1 text-[#5a6572]" />}
+											{n.href && <ExternalLink aria-hidden size={9} strokeWidth={2.5} className={`absolute right-1 top-1 text-[#5a6572] transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 ${isActive || isSelected ? "opacity-100" : "opacity-0"}`} />}
 										</button>
 									);
 								})}
@@ -736,7 +808,13 @@ export default function StorageStackApp({
 					aria-label="Component and step details"
 					className="shrink-0 overflow-y-auto border-t border-line bg-panel p-4 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-16 max-lg:z-20 max-lg:max-h-[42vh] max-lg:shadow-lg lg:w-[360px] lg:border-l lg:border-t-0"
 				>
-					<p className="text-xs uppercase tracking-wide text-muted">Step <span className="tabular">{stepIdx + 1} of {journey.steps.length}</span> · {journey.label}</p>
+					<div className="flex items-start justify-between gap-2">
+						<p className="text-xs uppercase tracking-wide text-muted">Step <span className="tabular">{stepIdx + 1} of {journey.steps.length}</span> · {journey.label}</p>
+						<button type="button" aria-expanded={sheetOpen} aria-label={sheetOpen ? "Collapse details panel" : "Expand details panel"} onClick={() => setSheetOpen((o) => !o)} className="-mr-2 -mt-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md hover:bg-panel-alt lg:hidden">
+							<ChevronDown size={18} aria-hidden className={sheetOpen ? "" : "rotate-180"} />
+						</button>
+					</div>
+					<div className={sheetOpen ? undefined : "max-lg:hidden"}>
 					<div key={`${journeyId}:${stepIdx}`} className="step-enter">
 						<h2 className="mt-1 text-lg font-semibold leading-snug" style={{ textWrap: "balance" }}>{step?.title}</h2>
 						{step?.extension && <p className="mt-1 inline-block rounded bg-panel-alt px-1.5 py-0.5 text-xs font-medium text-trace">Beyond the diagram · extra detail</p>}
@@ -803,11 +881,12 @@ export default function StorageStackApp({
 					) : (
 						<p className="text-sm text-muted">Select a component on the map — or press ⌘K to search — to see its details and documentation here.</p>
 					)}
+					</div>
 				</aside>
 			</div>
 
 			{/* Scrubber */}
-			<div className="sticky bottom-0 z-30 flex min-h-16 items-center gap-2 border-t border-line bg-panel px-3 pb-[env(safe-area-inset-bottom)]" role="group" aria-label="Journey controls">
+			<div className="sticky bottom-0 z-30 flex min-h-16 items-center gap-1.5 border-t border-line bg-panel px-2 pb-[env(safe-area-inset-bottom)] sm:gap-2 sm:px-3" role="group" aria-label="Journey controls">
 				<button type="button" aria-label="First step" className="inline-flex size-11 items-center justify-center rounded-md border border-line hover:border-ink disabled:opacity-40" disabled={stepIdx === 0} onClick={() => goStep(0)}><ChevronsLeft size={16} aria-hidden /></button>
 				<button type="button" aria-label="Previous step" className="inline-flex size-11 items-center justify-center rounded-md border border-line hover:border-ink disabled:opacity-40" disabled={stepIdx === 0} onClick={() => goStep(stepIdx - 1)}><SkipBack size={16} aria-hidden /></button>
 				<button type="button" aria-label={playing ? "Pause" : "Play"} className="inline-flex size-11 items-center justify-center rounded-md bg-trace text-white hover:opacity-90" onClick={() => { if (stepIdx >= journey.steps.length - 1) setStepIdx(0); setPlaying((p) => !p); }}>

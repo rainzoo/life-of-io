@@ -1,5 +1,11 @@
 # Life of IO
 
+> **Status: SUPERSEDED (historical input, do not build from this).** This
+> detailed ext4-on-SSD flow predates the Astro rebuild. The shipped app is
+> the schematic storage-stack redraw in `docs/storage-stack-diagram-plan.md`
+> (§3/§5) and `DESIGN.md`; the current journeys live in
+> `content/journeys.json` (20 steps). Kept for provenance only.
+
 Here is the **verified and updated detailed step-by-step flow** for creating a file and persisting data in it on a modern Linux system using **ext4 on a modern SSD** (NVMe or SATA SSD with TRIM, NCQ, and flash translation layer).
 
 This version incorporates verification based on Linux kernel documentation (e.g., VFS overviews from kernel.org and LWN-inspired sources), ext4 specifics (e.g., journaling modes and SSD interactions from man pages, stack exchanges, and filesystem labs), and bash execution details (e.g., from TLDp and bash manuals). The previous steps were largely accurate but have been refined for precision:

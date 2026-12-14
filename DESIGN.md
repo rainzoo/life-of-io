@@ -1,7 +1,10 @@
 # Design — Life of I/O (storage-stack rebuild)
 
-<!-- Design contract, written before code (fix all design issues first) and
-confirmed as-built at Phase 4: tokens/layout below match the Astro island. -->
+<!-- Design contract, written before code (fix all design issues first),
+confirmed as-built at Phase 4 and kept in sync with post-Phase-4 changes
+(Focus Mode naming, View Full Stack button, journey connectors/packet,
+First/Last scrubber buttons, six-group filters, touch pan): tokens/layout
+below match the Astro island. -->
 
 **Mode:** Operate (explore tool) + Read (inspector/learning). Persuade only
 on the landing page. **Physical scene:** a developer at a desk in daylight,
@@ -70,40 +73,48 @@ the inspector; data-dense panels may run tighter.
 ├───────────┬─────────────────────────────────────────┬─────────────────┤
 │ Journeys  │  SCHEMATIC MAP (redrawn, §plan-12)      │ INSPECTOR       │
 │ rail:     │  vertical strata, branches preserved,   │ step n/N (mono, │
-│ 5 commands│  pan/zoom + minimap + zoom buttons,     │ tabular) + step │
-│ filters   │  journey path lit, rest dimmed          │ text ABOVE node │
-│ (≤4/view) │  breadcrumb: source / portal / node     │ evidence: label,│
+│ 5 commands│  pan/zoom + zoom buttons (no minimap),  │ tabular) + step │
+│ filters:  │  journey path lit, rest dimmed          │ text ABOVE node │
+│ 6 groups  │  chip: journey · step · mode            │ evidence: label,│
 │           │                                         │ tier badge,     │
 │           │                                         │ snippet, ↑ ↓    │
 ├───────────┴─────────────────────────────────────────┴─────────────────┤
-│ Scrubber: ⏮ ▶/⏸ ⏭ · slider · 4/20 · speed · reduced-motion aware     │
+│ Scrubber: ⏮⏪ ▶/⏸ ⏩⏭ · slider · 4/20 · speed · reduced-motion aware  │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
 - Desktop ≥1024px: rail 240px, inspector 360px, map fluid. Inspector is a
   **panel, never a modal**.
-- <1024px: rail collapses to journey chips row; inspector becomes a bottom
-  sheet (`overscroll-behavior: contain`, `env(safe-area-inset-bottom)`).
-- Touch targets ≥44×44px; pan/zoom always has − / % / + button and
-  keyboard equivalents (`+`/`−`/`0` when map focused). `touch-action:
-  manipulation` on controls.
-- Map nodes are real `<button>`s (SVG `<g role=button>` only if carrying
-  identical keyboard semantics — default: DOM buttons positioned over the
-  schematic layer). Arrow keys move focus along edges; roving tabindex.
+- <1024px: rail collapses to journey chips row; inspector becomes a
+  collapsible bottom sheet (header-row toggle, `aria-expanded`; expanded
+  by default, collapsed it leaves the map reachable).
+- Touch targets ≥44×44px for transport and node controls; pan/zoom always
+  has − / % / + and reset-view buttons. The map surface sets
+  `touch-action: none` so the browser does not claim touch pans (pointer
+  pan then works); zoom buttons and List view remain the non-gesture
+  alternatives.
+- Map nodes are real `<button>`s (DOM buttons positioned over the
+  schematic SVG layer). ←/→ step through the journey rather than moving
+  focus along edges; there is no roving tabindex or minimap — location is
+  the on-map chip (`journey · step n/N · Focus Mode / Full Stack`).
 
 ## Components & states
 
 Every interactive element ships all states: default, hover, focus-visible,
 active, disabled, (where async) loading-skeleton. Standard vocabulary:
-Radix/shadcn primitives inside the React island; same button shape and
+native elements with explicit ARIA semantics inside the React island
+(no Radix/shadcn runtime dependency); same button shape and
 icon set (lucide, labelled or `aria-hidden`) everywhere.
 
 - **Journey rail:** radio-group semantics (one active journey), command in
   mono + plain label. Switching journey resets step to 1 explicitly.
-- **Scrubber:** `<input type=range>` semantics via Radix Slider, labelled;
-  `aria-live=polite` announces "Step 4 of 20: Allocate inode" on change.
-  Autoplay >5s ⇒ pause control always visible; interruptible — any manual
-  scrub/seek stops playback immediately.
+- **Scrubber:** native `<input type=range>`, labelled, with First /
+  Previous / Play-Pause / Next / Last buttons and a speed select; the
+  slider's `aria-valuetext` reads "Step 4 of 7: <step title>" and the
+  `n/N` counter is `aria-live=polite`. Autoplay >5s ⇒ pause control always
+  visible; interruptible — any manual scrub/seek stops playback immediately.
+  The travelling packet appears only during Play in the journey (map)
+  view, and only with no active filter and no reduced-motion preference.
 - **Inspector:** plain-language provenance badge (e.g. "Preview from linked
   documentation", "Beyond the diagram · extra detail"), snippet blockquote
   with source link (when no preview exists, the panel says so and points to
@@ -113,10 +124,20 @@ icon set (lucide, labelled or `aria-hidden`) everywhere.
 - **Search:** command palette (`⌘K`), autocomplete over labels + `/dev/*` +
   aliases; empty state teaches ("Try `/dev/nvme`, `blk_mq`, `dm-crypt`…")
   with recovery, never bare "No results".
-- **Invalid deep link** (`?node=nope`): inspector shows notice + closest
-  matches + button back to journey; map unaffected.
-- **List view:** full DOM table equivalent (134 rows, `content-visibility:
-  auto`), same selection/inspector behaviour. This is the accessibility
+- **Filters:** six curated diagram container groups as chips (desktop
+  only): VFS, Block-based FS, Network FS, device mapper
+  (dm), SCSI low level drivers, Physical Devices; “Clear filter” sits in
+  the heading row. The other 14 of the diagram's 20 container groups stay
+  deep-linkable via `?filter=` and visible in List view's “Part of”
+  column. An unknown `?filter=` value applies no filter and shows a
+  notice. Connectors, diagram edges, and the Play packet never draw over
+  filtered-out components.
+- **Invalid deep link** (`?node=nope`): notice (with a search hint) and
+  fallback to the journey's first component; map unaffected. Invalid
+  `?filter=` values recover the same way, with no filter applied.
+- **List view:** full DOM table equivalent (180 rows), same
+  selection/inspector behaviour, with an “Area” (band) and “Part of”
+  (container groups) column per component. This is the accessibility
   surface, not a fallback.
 - **Motion:** 150–250ms, `transform`/`opacity` only, explicit property
   lists (never `transition: all`), `transform-origin` set per element.
@@ -129,10 +150,15 @@ icon set (lucide, labelled or `aria-hidden`) everywhere.
   (previous node into this step's nodes in badge order) so every step
   transition has an arrow, since frozen diagram edges rarely join
   consecutive journey components; diagram edges themselves stay static,
-  drawn in Focus Mode only once the journey has reached both endpoints.
+  drawn in Focus Mode only once the journey has reached both endpoints,
+  and suppressed where a connector already arrives at the same target.
+  Neighbour dimming covers direct neighbours only (tested against the
+  journey snapshot, never the growing visible set).
   All arrows anchor on the node boundaries they point into; earlier
   steps stay tinted as the travelled trace, and
-  the camera follows only when the active centre is off-screen. During
+  the camera pans the minimum amount that brings the active bounding
+  box into view, clamped against blank paper (a deep-linked `?node=`
+  lands centred). During
   Play a packet travels the step sequence; the final step shows a
   `success` completion state. `trace` remains the sole path accent;
   band tints encode layer only.
@@ -149,10 +175,10 @@ is the point (Vale scope, plan §10).
 
 | # | Finding (impeccable critique / web guidelines) | Resolution in this design | Enforced by |
 |---|---|---|---|
-| 1 | Wall of options: 134 labels + journeys + filters at once | Focus mode default; ≤4 primary choices per decision point; category filters collapsed behind "Show all"/filter menu | Design review, Phase 1 exit |
-| 2 | Visual noise floor: poster gives every node equal weight | Schematic redraw; path+neighbours full weight, rest dimmed; one accent | Phase 1 screenshot check |
+| 1 | Wall of options: 180 components + journeys + filters at once | Journey view always Focus Mode (no toggle); toolbar “View Full Stack” is the opt-in static reference view; six curated filter groups (desktop), other groups deep-link-only | Design review, Phase 1 exit; filter list and Full Stack button settled in the post-Phase-4 bug scrub |
+| 2 | Visual noise floor: poster gives every node equal weight | Schematic redraw; path+direct neighbours full weight, rest dimmed; one accent | Phase 1 screenshot check |
 | 3 | Memory bridge: step text vs node evidence in separate places | Single inspector: step text above its node's evidence | Phase 2 exit |
-| 4 | Hidden navigation after zoom/pan | Breadcrumb (source/portal/node) always visible; minimap; reset-view button | Phase 1 exit |
+| 4 | Hidden navigation after zoom/pan | On-map location chip (`journey · step n/N · Focus Mode / Full Stack`) always visible; reset-view button. No minimap or breadcrumb ships | Phase 1 exit |
 | 5 | Jargon barrier | Mono identifiers defined by their linked-documentation snippet in-pane; first-use expansions in beyond-the-diagram narration (Vale) | Vale + Phase 0 freeze |
 | 6 | Embed-SVG plan: unresponsive, inaccessible, unextensible | Superseded (§12): redrawn DOM schematic, graph-equality verification | `content:check` graph diff |
 | 7 | Gesture-only zoom (pinch) | Buttons + keyboard zoom alternatives; pan via drag AND List view | Web-guidelines gate, Phase 3 |

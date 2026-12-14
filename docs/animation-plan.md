@@ -1,5 +1,13 @@
 # Animation Plan — Life of IO (Motion, calm concept illustrations)
 
+> **Status: SUPERSEDED (historical input, do not build from this).** This
+> plan describes the discarded Vite/`VizApp` scene system (`motion`,
+> `PipelineCanvas`, hero scenes) removed by the Astro rebuild — see
+> `docs/storage-stack-diagram-plan.md` §5. Shipped animation now lives in
+> `src/islands/StorageStackApp.tsx` + `src/styles.css` and is specified in
+> `DESIGN.md` (step-sequence amber connectors, stable badges, travelling
+> packet on Play, static diagram edges). Kept for provenance only.
+
 Reference: OpenAI scaling-storage article used only for interaction language
 (Play/Replay, staged captions, fixed diagrams). Not copied. Adapted to I/O stack.
 

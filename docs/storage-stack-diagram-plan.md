@@ -5,9 +5,17 @@
 > **Phases 0–4 implemented** (2026-12-14): freeze/extractor/snippets (P0),
 > Astro scaffold + schematic map + inspector (P1), journeys + scrubber +
 > deep links (P2), search palette + filters + list view + keyboard (P3),
-> CI mirror green + impeccable detect clean (P4). Verification:
+> CI mirror green + impeccable detect clean (P4). Post-Phase-4 refinements
+> since synced into this plan and `DESIGN.md`: journey animation made
+> followable (stable badges, amber step-sequence connectors, travelling
+> packet on Play, completion state), Focus Mode toggle replaced by a
+> “View Full Stack” button, First/Last scrubber buttons, an audit of all
+> journey steps, and a bug scrub (six curated filter groups, invalid
+> `?filter=` recovery, filtered connectors/packet, touch pan, always-
+> visible mobile credit). Verification:
 > `content:check` · `diagram:check` · `astro check` · `astro build` ·
 > `eslint` · `knip` all pass; preview serves `/` and `/explore` (200).
+> Original diagram: https://www.thomas-krenn.com/en/wiki/Linux_Storage_Stack_Diagram
 > **Stack:** Astro static + React islands, from scratch (§8).
 > **Source of truth:** `Linux-storage-stack-diagram v6.18` (.drawio/.svg/.pdf/.png),
 > version **6.18, 2026-01-22**, Werner Fischer et al., CC-BY-SA 4.0.
@@ -72,7 +80,7 @@ frozen baseline at Phase 0. After that, text changes only via this protocol.
 | Layer | Mechanism | Catches |
 |---|---|---|
 | 1 Freeze/hash | Extractor + `content:check` re-derivation diff | Any silent text/URL/node drift |
-| 2 Schema | Astro Zod collections + script enums/uniqueness | Unknown ids, broken journey refs, duplicates |
+| 2 Schema | `scripts/content-check.mjs` enums/uniqueness (no Astro content collections in the shipped app) | Unknown ids, broken journey refs, duplicates |
 | 3 Spelling | codespell (existing pre-commit) | Typos |
 | 4 Prose | Vale (`.vale.ini`, vendored styles, `--minAlertLevel=error`, scoped to authored MD only — never snippets/frozen JSON) | Banned framing (“you/simply/beginners”), capitalization (`NVMe`, `blk-mq`), first-use expansions |
 
@@ -84,20 +92,32 @@ We redraw a topology-faithful schematic from the frozen graph: layout is
 authored design data (free to change per iteration, per source); topology is
 frozen content (CI-verified). Full visual contract: `DESIGN.md`.
 
-- **Default = focus mode:** one journey path lit, immediate neighbours
-  visible, rest dimmed; “Show all” is opt-in. Breadcrumb (source/portal/node)
-  always shows location; pan/zoom has minimap + buttons + keyboard.
+- **Journey view = Focus Mode (no toggle):** one journey path lit, direct
+  neighbours visible, rest dimmed; animations live here. The toolbar's
+  “View Full Stack” button switches to a static, un-dimmed,
+  everything-clickable reference view (“Back to Journey” returns; Full
+  Stack is not deep-linked). An on-map chip (`journey · step n/N · mode`)
+  always shows location; pan/zoom has buttons + reset (no minimap ships).
 - **Inspector (never a modal):** step text co-located above node evidence —
-  frozen label, tier badge, `/dev/*` alias, verbatim snippet (+ upstream
-  `<a>`), ↑above/↓below neighbour navigation.
+  frozen label, plain-language provenance badge, verbatim snippet (+
+  upstream `<a>`), ↑above/↓below neighbour navigation.
 - **Patterns:** command-palette search (label/`/dev/*`/alias, autocomplete);
-  path-diff (buffered vs Direct I/O); token travel along real edges
-  (150–250ms; snaps under `prefers-reduced-motion`; any seek interrupts);
-  deep links for all state (`/explore?source=&node=&journey=&step=&filters=`)
-  with graceful invalid-value recovery; List view as full accessible
-  equivalent (134 rows, same selection behaviour, `content-visibility:auto`).
-- **Filters only in the diagram's own taxonomy:** FS category, dm
-  production vs debugging, request- vs BIO-based drivers, transports.
+  path-diff (buffered vs Direct I/O, via `pathDiffWith`); amber journey
+  connectors along each step's sequence plus a travelling packet during
+  Play (150–250ms; snaps under `prefers-reduced-motion`; any seek
+  interrupts; packet suppressed in Full Stack/list/filter/reduced-motion);
+  diagram edges stay static and appear in Focus Mode only once the journey
+  has reached both endpoints; deep links for journey state
+  (`/explore?journey=&step=&node=&view=&filter=`) with graceful
+  invalid-value recovery for both `node` and `filter`;
+  List view as full accessible equivalent (180 rows, same selection
+  behaviour, “Area”/“Part of” columns).
+- **Filters only in the diagram's own taxonomy:** six curated container
+  groups as desktop chips — VFS, Block-based FS, Network FS, device
+  mapper (dm), SCSI low level drivers, Physical Devices — with “Clear
+  filter” in the heading row. The other 14 of the diagram's 20 container
+  groups remain deep-linkable via `?filter=` and visible in List view;
+  an unknown filter value applies no filter and shows a notice.
 - **Must NOT:** clone the poster, collapse to lanes/timeline, rename or
   merge nodes (incl. `/dev/*`), animate unflagged sequences, invent taxonomy.
 
@@ -123,16 +143,17 @@ squashfs, MTD, Ceph RBD, LWN mpi3mr.
 
 | Journey | Command | Path (start → end) |
 |---|---|---|
-| write (20 steps) | `echo "Hello" > file.txt` | Applications → VFS/ext4 → Page cache → bio → Block Layer → NVMe Layer → PCIe NVMe |
-| read (9) | `cat file.txt` | Applications → VFS → Page cache (hit/miss) → … → copy-out |
-| touch (3) | `touch file.txt` | Applications → VFS → ext4 metadata only |
-| mmap (5) | `grep "Hello" file.txt` | Applications `mmap` → Page-cache fault-in |
-| direct (5) | `dd … iflag=direct` | Applications → Direct I/O bypass → Block Layer (path-diff vs write) |
+| write (7 steps) | `echo "Hello" > file.txt` | Applications → VFS/ext4 → Page cache → bio → Block Layer → NVMe Layer → PCIe NVMe |
+| read (4) | `cat file.txt` | Applications → VFS/ext4 → Page cache (hit/miss) → copy-out |
+| touch (3) | `touch file.txt` | Applications → VFS → ext4 timestamps/journal |
+| mmap (3) | `grep "Hello" file.txt` | Applications `mmap` → VFS → Page-cache fault-in |
+| direct (3) | `dd if=file.txt of=/dev/null iflag=direct` | Applications → Direct I/O → Block Layer (path-diff vs write via `pathDiffWith`) |
 
 Each step references ≥1 namespaced node id; steps below the diagram's edge
 (FTL/NAND/TRIM/JBD2 detail) are `EXTENSION`, flagged in UI. Playback/keyboard
-behaviour (play/pause, speed, arrows, `r` restart, visibility pause)
-carries over from the old `VizApp` as a behaviour spec, not code.
+behaviour as shipped: First/Previous/Play-Pause/Next/Last + speed select,
+←/→ stepping, Space play/pause, `⌘K` search; any manual navigation stops
+playback. (The old `VizApp` survives only as this behaviour spec, not code.)
 
 ## 5. Discard list (explicit)
 
@@ -173,11 +194,12 @@ rewrites later) keep it so. No device UI until a device source exists.
   ERRATA); snippet fetcher; extended `content:check` (+graph-equality);
   Vale config. Exit: gate green; counts match §1; zero hand-typed labels.
 - **Phase 1 — Map + inspector — DONE**.** Astro scaffold (§8); schematic map from
-  frozen graph (focus mode, breadcrumb, zoom alternatives); inspector with
+  frozen graph (focus mode, location chip, zoom alternatives); inspector with
   snippets; attribution/licence note; mobile bottom sheet. Exit: every
   linked node → correct snippet + upstream link; graph-equality passes;
   keyboard-only node lookup works (`DESIGN.md` issue register #1–4, #7, #11).
-- **Phase 2 — Journeys — DONE**.** Five paths, token travel, scrubber, deep links,
+- **Phase 2 — Journeys — DONE**.** Five paths, step-sequence connectors + Play
+  packet, scrubber, deep links,
   buffered-vs-direct diff. Exit: every step resolves to frozen nodes;
   EXTENSION flagged; seek interrupts playback; reduced-motion snaps (#3, #8, #10).
 - **Phase 3 — Find & access — DONE**.** Command palette, category filters, List view,
@@ -194,29 +216,34 @@ from `load.ts`/schema/theme coupling.
 
 ```
 Astro (static output -> Cloudflare Pages, NO SSR adapter)
-  src/pages/        index (landing, Persuade) · explore (Operate app)
-  src/components/   Astro: header/footer, attribution, landing copy (zero JS)
+  src/pages/        index (landing, Persuade, zero JS) · explore (Operate app)
   src/islands/
     StorageStackApp.tsx   THE explore island (client:load)
         schematic map · inspector · scrubber · search (shared state: one island)
+  src/styles.css    Tailwind 4 @theme tokens + keyframes (no components/ dir ships)
   content/diagram/  frozen JSON (framework-agnostic scripts, run pre-build)
   scripts/          extract-diagram · fetch-snippets · content-check
 ```
 
-- `@astrojs/react`; Tailwind via Vite plugin; Radix/shadcn + `lucide-react`
-  + `motion` inside the island only (`DESIGN.md` motion rules).
+- `@astrojs/react`; Tailwind via the Vite plugin; `lucide-react` inside the
+  island. No Radix/shadcn/`motion` runtime dependency ships — ARIA
+  semantics and animation are hand-rolled native elements + CSS
+  (`DESIGN.md` motion rules).
 - **Web Components: not the primary unit** (no second consumer; shadow DOM
   fights Tailwind/shadcn; string-only attributes tax coupled state).
   Revisit for an embeddable leaf (`<diagram-snippet>`) only if a real
   second consumer appears.
 - Fetch/freeze scripts stay standalone, pre-`astro build` (CI/pre-commit
-  identical). Zod collections may *add* build validation; they never
-  replace `content:check`.
-- **CI mirror:** `content:check` → `astro check` → `astro build` →
-  `eslint` → `knip`. No SPA `_redirects` (real `/explore` route; legacy
-  `/?scenario=&step=` links redirect once, as today).
-- Pan/zoom: hand-rolled (pointer + wheel + buttons + keys) inside the
-  island — one fixed schematic doesn't justify a library.
+  identical). `content:check` is the build validation (no Zod content
+  collections ship).
+- **CI mirror:** `content:check` → `diagram:check` → `astro check` →
+  `astro build` → `eslint` → `knip` (Node 24). No SPA `_redirects` and no
+  Pages `functions/` ship (real `/explore` route; `functions/` is empty).
+- Pan/zoom: hand-rolled (pointer drag with `touch-action: none` on the map
+  surface + buttons) inside the island — one fixed schematic doesn't
+  justify a library. Initial island state matches the SSR render; URL
+  deep-link params are applied by a mount sync effect (no hydration
+  mismatch).
 
 ## 9. Risks / accuracy traps
 
@@ -236,6 +263,9 @@ Astro (static output -> Cloudflare Pages, NO SSR adapter)
 Decided: stack (§8) · schematic redraw over embed (§3) · learner-first
 focus-mode default (`DESIGN.md`) · Operate+Read modes · real `/explore`
 page · EXTENSION steps kept **and flagged** (not cut) · hand-rolled pan/zoom.
+Post-Phase-4 additions (no re-litigation needed): the Focus Mode toggle
+was replaced by a “View Full Stack” reference view, journey connectors +
+Play packet were added, and filters were cut to six curated groups.
 
 Defaults assumed until changed in a Phase-0 PR: snippet cap ≤600 chars +
 anchor-section rule (§3); per-host extraction fallbacks link-only on failure.

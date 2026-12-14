@@ -14,9 +14,12 @@ Design and stack are defined in `DESIGN.md` and
   (verbatim upstream snippets, hashed). Read-only.
 - `diagram/ERRATA.md` — curated extraction judgments (exclusions, edge
   types, portals). Editing this requires regenerating the frozen JSON.
-- `journeys.json` — authored shell-command journeys (EXTENSION narration).
+- `journeys.json` — authored shell-command journeys (20 steps: write 7,
+  read 4, touch 3, mmap 3, direct 3; EXTENSION narration where flagged).
   Every step references frozen node ids like `stack:ext4`; steps below the
-  diagram's bottom edge set `"extension": true`.
+  diagram's bottom edge set `"extension": true` (the `direct` journey sets
+  `pathDiffWith: "write"`). The landing page renders its cards from this
+  file at build time.
 
 ## Rules
 

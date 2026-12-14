@@ -28,13 +28,15 @@ an interactive, accurate map: five shell-command journeys traced over the
 real stack topology, every node inspectable, every claim traceable to the
 diagram or to the node's own linked upstream documentation. Success: a
 learner can narrate a write or a read end-to-end and say where each byte
-went; an engineer can find any of the 134 labelled components — including
+went; an engineer can find any of the 180 components (134 unique labels,
+expanded to concept nodes — see the plan §1) — including
 `/dev/*` nodes — in seconds, by search or by following the stack.
 
 ## Positioning
 
 The poster shows *what connects to what*; this product adds what the poster
-cannot do: journey traces that light a path through unfaded territory,
+cannot do: journey traces that light a path through the stack (Focus Mode,
+with “View Full Stack” as the static un-dimmed reference view),
 path-diff (buffered vs Direct I/O), lookup by device path, verbatim upstream
 evidence per node, deep links to any node/step, and an accessible list
 equivalent. Content accuracy is machine-enforced (frozen graph + hashes),
@@ -73,9 +75,12 @@ not asserted by prose.
 
 ## Evidence on Hand
 
-- Source diagram in all formats (`.drawio`/`.svg`/`.pdf`/`.png`) — program-
-  matically inventoried: 134 labels, 128 edges, 77 linked nodes / 74 URLs.
-- Five existing journeys (42 steps) as behavioural input; their prose is
+- Vendored source diagram (`.drawio`/`.svg` only) — programmatically
+  inventoried: 134 unique labels / 180 concept nodes, 360 mxCells, 128 edge
+  cells, 77 linked nodes / 74 URLs. Original:
+  https://www.thomas-krenn.com/en/wiki/Linux_Storage_Stack_Diagram
+- Five journeys as authored in `content/journeys.json` (20 steps total:
+  write 7, read 4, touch 3, mmap 3, direct 3). Earlier journey prose was
   disposable input, not source of truth.
 - Sampled upstream links (VFS, ext4, f2fs, tmpfs, squashfs, MTD, Ceph RBD,
   LWN mpi3mr) fetch successfully with extractable definitional text.
